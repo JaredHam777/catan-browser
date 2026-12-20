@@ -33,6 +33,8 @@ const paths=['Settlement','Road','City','Bank','End turn','Roll dice','Buy devel
 // The terrain provides the lid. A second flat surface under it can fight for depth.
 const hex=new T.CylinderGeometry(50,49.8,5,6,1,true).rotateX(Math.PI/2)
 const block=new T.BoxGeometry()
+const dockModel=makeDock()
+const docks=[]
 const world=await landscape(scene,renderer,sun)
 const board=$('board'), focus=new T.Vector3(),ray=new T.Raycaster()
 let yaw=0,tilt=.52,zoom=1,drag,flat=true
@@ -48,6 +50,11 @@ viewButtons.forEach((button,index)=>{
 })
 function project(e){
  const v=e.anchor.clone().project(camera)
+ if(e.shore){
+  const shore=e.shore.clone().project(camera)
+  const angle=Math.atan2(shore.y-v.y,(v.x-shore.x)*camera.aspect)
+  e.style.transform='translate('+(-50+54*Math.cos(angle))+'%,'+(-50+58*Math.sin(angle))+'%)'
+ }
  e.hidden=Math.abs(v.z)>1 || (zoom>4 && e.classList.contains("token"))
  e.style.left=(1+v.x)*50+'%'
  e.style.top=(1-v.y)*50+'%'
@@ -130,6 +137,7 @@ renderer.setAnimationLoop(t=>{
   update()
  }
  world.time.value=t*.001
+ if(!flat)world.animate(t*.001)
  renderer.render(scene,camera)
 })
 const materials=new Map()
@@ -151,6 +159,86 @@ function mesh(shape,color,x,y,z,w=1,d=1,h=1){
  obj.castShadow=obj.receiveShadow=true
  group.add(obj)
  return obj
+}
+// Local +Y points offshore. Both arms land at the port's buildable corners.
+// Batch all of the small fittings into one shared geometry for the nine ports.
+function makeDock(){
+ const box=new T.BoxGeometry()
+ const post=new T.CylinderGeometry(.48,.5,1,12).rotateX(Math.PI/2)
+ const hoop=new T.TorusGeometry(1,.105,6,16)
+ const rope=new T.TubeGeometry(new T.QuadraticBezierCurve3(
+  new T.Vector3(0,0,0),new T.Vector3(0,5,-2),new T.Vector3(0,10,0)),12,.14,5)
+ const parts=[]
+ function part(shape,tint,x,y,z,w=1,d=1,h=1,angle=0){
+  const g=shape.toNonIndexed().scale(w,d,h).rotateZ(angle).translate(x,y,z)
+  parts.push([g,new T.Color(tint),d>w])
+ }
+ const timber=[0xb77c48,0xd29c65,0xc28950,0xb77f50,0xd3a16e]
+ function pile(x,y){
+  part(post,0x56331f,x,y,.55,1.7,1.7,10.5)
+  part(post,0xb98b61,x,y,5.86,1.65,1.65,.16)
+  for(const z of [4.7,5.02])part(hoop,0xc6ab76,x,y,z,.85,.85,1.4)
+ }
+ for(const side of [-1,1]){
+  const angle=side*Math.atan2(11,22)
+  const at=(u,v)=>[side*22+u*Math.cos(angle)-v*Math.sin(angle),u*Math.sin(angle)+v*Math.cos(angle)]
+  for(const u of [-2.4,2.4])part(box,0x603922,...at(u,12),1.55,1.1,25,1.35,angle)
+  for(let i=0;i<17;i++)part(box,timber[i%5],...at(0,.8+i*1.52),2.53,7.6,1.41,.68,angle)
+  for(const u of [-3.6,3.6]){
+   for(const v of [2,12,22])pile(...at(u,v))
+   for(const v of [2,12])part(rope,0xcaa46b,...at(u,v),4.8,1,1,1,angle)
+  }
+ }
+ for(const y of [23,30])part(box,0x603922,0,y,1.45,34,1.4,1.6)
+ for(let i=0;i<22;i++)part(box,timber[(i*3)%5],(i-10.5)*1.54,26.6,2.57,1.43,10.4,.68)
+ for(const x of [-16,0,16])pile(x,31.4)
+ // Iron-hooped barrels, a slatted cargo crate and a mooring coil.
+ for(const [x,y] of [[-13,28],[-9,27]]){
+  part(post,0x94572d,x,y,4.95,3.65,3.65,4.1)
+  for(const z of [3.45,5.95,6.85])part(hoop,0x343132,x,y,z,1.83,1.83,1.8)
+  part(post,0xc48b54,x,y,7,3.36,3.36,.14)
+ }
+ part(box,0xa56632,12,27,5.12,4.5,4.5,4.5)
+ for(const i of [-2,2]){
+  part(box,0xe4b575,12+i,27,5.16,.48,4.8,4.85)
+  part(box,0xe4b575,12,27+i,5.16,4.8,.48,4.85)
+ }
+ part(box,0xe4b575,12,27,7.52,5.1,.52,.22,.785)
+ for(const r of [.7,1.05,1.4,1.75])part(hoop,0xe3c18c,6,27,3.1,r,r,1.5)
+ const geo=new T.BufferGeometry(),pos=[],normal=[],color=[],uv=[]
+ for(const [g,c,lengthwise] of parts){
+  pos.push(...g.attributes.position.array)
+  normal.push(...g.attributes.normal.array)
+  const offset=pos.length*.017
+  for(let i=0;i<g.attributes.position.count;i++){
+   color.push(c.r,c.g,c.b)
+   const u=g.attributes.uv.getX(i),v=g.attributes.uv.getY(i)
+   if(lengthwise)uv.push(v,u+offset)
+   else uv.push(u,v+offset)
+  }
+ }
+ for(const [name,data] of [['position',pos],['normal',normal],['color',color]])
+  geo.setAttribute(name,new T.Float32BufferAttribute(data,3))
+ geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ const canvas=document.createElement('canvas')
+ canvas.width=512;canvas.height=256
+ const ctx=canvas.getContext('2d')
+ ctx.fillStyle='#fff'
+ ctx.fillRect(0,0,512,256)
+ for(let i=0;i<550;i++){
+  const x=Math.random()*600-150,y=Math.random()*256
+  ctx.strokeStyle='rgba(85,50,25,'+(.08+Math.random()*.32)+')'
+  ctx.beginPath()
+  ctx.moveTo(x,y)
+  ctx.bezierCurveTo(x+60,y+3,x+110,y-4,x+150,y+1)
+  ctx.stroke()
+ }
+ const wood=new T.CanvasTexture(canvas)
+ wood.wrapS=wood.wrapT=T.RepeatWrapping
+ wood.colorSpace=T.SRGBColorSpace
+ const model=new T.Mesh(geo,new T.MeshStandardMaterial({map:wood,vertexColors:true,roughness:.85}))
+ model.castShadow=model.receiveShadow=true
+ return model
 }
 function label([x,y],css,text,z=6){
 
@@ -180,16 +268,18 @@ function draw(active){
    token.title=resources[r]
   }
  })
- for(const port of ports){
+ for(const [index,port] of ports.entries()){
   const [x,y]=mid(port),r=port[2]
   const [a,b]=port.map(i=>sites[i])
   const dx=b[1]-a[1],dy=a[0]-b[0],sign=Math.sign(dx*x+dy*y)
-  const pos=[x+sign*dx*.52,y+sign*dy*.52]
-  label(pos,'port',r<0?'3:1':resources[r]+' 2:1')
-  for(const site of [a,b]){
-   const u=pos[0]-site[0],v=pos[1]-site[1]
-   mesh(block,0xc4a461,site[0]+u/2,site[1]+v/2,0,Math.hypot(u,v),2,1).rotation.z=Math.atan2(-v,u)
-  }
+  const dock=docks[index]??=dockModel.clone()
+  dock.position.set(x,-y,0)
+  dock.rotation.z=Math.atan2(-sign*dy,sign*dx)-Math.PI/2
+  group.add(dock)
+  const pos=[x+sign*dx*.72,y+sign*dy*.72]
+  const tag=label(pos,'port',r<0?'3:1':resources[r]+' 2:1',4)
+  tag.shore=new T.Vector3(x,-y,4)
+  project(tag)
  }
  drawPieces(group,state,seats,colors,!lobby&&state.winner<0)
  renderer.shadowMap.needsUpdate=true
@@ -594,14 +684,21 @@ async function landscape(scene,renderer,sun){
   if(repeat)map.wrapS=map.wrapT=T.RepeatWrapping
   return map
  }
+ // Use the same moving water level for the surface, wet sand and breakers.
+ const swellShader=`
+ float waterLevel(vec2 q,float t){
+  return -2.+.78*sin(dot(q,vec2(.09,.22))-t*1.5)+.36*sin(dot(q,vec2(-.25,.17))-t*1.7);
+ }
+ `
+ const haze=new T.Color(.64,.77,.83)
  const sea=new T.Mesh(new T.PlaneGeometry(2,2,224,224),new T.ShaderMaterial({
  uniforms:{time,centers,waves:{value:texture('waves',true,true)}},
- vertexShader:`
+ vertexShader:swellShader+`
  varying vec3 p;
  uniform float time;
  void main(){
   vec2 q=position.xy*(580.+4200.*pow(abs(position.xy),vec2(12.)));
-  p=vec3(q,-2.+.51*sin(dot(q,vec2(.09,.22))-time*1.5)+.24*sin(dot(q,vec2(-.25,.17))-time*1.7));
+  p=vec3(q,waterLevel(q,time));
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  }`,
  fragmentShader:`
@@ -618,7 +715,11 @@ async function landscape(scene,renderer,sun){
  float d=1000.;
  for(int i=0;i<19;i++){
  vec2 a=abs(q-centers[i]);
- d=min(d,max(a.x,dot(a,vec2(.5,.8660254)))-43.3);}
+ // Fold into the sector facing the right edge, then measure to its segment.
+ float sector=max(0.,dot(a,vec2(-.5,.8660254)));
+ a.x+=sector;
+ a.y=abs(a.y-1.7320508*sector);
+ d=min(d,length(max(a-vec2(43.30127,25.),0.)));}
  float t=time*.65;
  float h=0.,amp=1.;
  vec2 u=q*vec2(.057,.12);
@@ -631,8 +732,8 @@ async function landscape(scene,renderer,sun){
  vec2 ripple=texture2D(waves,q/124.-drift).rg-.5;
  ripple+=.72*(texture2D(waves,q.yx/49.+drift*.83).gr-.5);
  ripple+=.42*(texture2D(waves,q/15.-drift*1.33).rg-.5);
- vec2 swell=vec2(.09,.22)*.51*cos(dot(q,vec2(.09,.22))-time*1.5)
-           +vec2(-.25,.17)*.24*cos(dot(q,vec2(-.25,.17))-time*1.7);
+ vec2 swell=vec2(.09,.22)*.78*cos(dot(q,vec2(.09,.22))-time*1.5)
+           +vec2(-.25,.17)*.36*cos(dot(q,vec2(-.25,.17))-time*1.7);
  vec3 n=normalize(vec3(ripple-swell,1.));
  vec3 refl=reflect(-v,n);
  float f=.025+.975*pow(1.-clamp(dot(v,n),0.,1.),5.);
@@ -644,9 +745,15 @@ async function landscape(scene,renderer,sun){
  vec3 c=mix(water,sky,f*.76);
  c+=vec3(1.,.9,.71)*(pow(glint,410.)*1.85+pow(glint,38.)*.11);
  float lace=noise(q*1.15+ripple*3.+time*.39);
- float wash=sin(1.08*beach+time*1.8+4.*h);
- float froth=exp(-beach*.24)*(.95+.43*wash)+.42*lace;
- c=mix(c,vec3(.82,.97,1.),smoothstep(.65,1.41,froth));
+ float shore=d-7.6+1.45*(p.z+2.)+1.9*(h-1.);
+ float breaker=.5+.5*cos(shore*.86+time*1.7+2.*h);
+ float froth=exp(-abs(shore)*.35)*(.52+.46*breaker)+.49*lace;
+ froth+=.17*noise(q*3.7+time*.45);
+ froth+=.38*pow(breaker,5.)*exp(-abs(shore)*.095);
+ c=mix(c,vec3(.82,.97,1.),smoothstep(.72,1.49,froth));
+ // A long, faint veil before the main bank softens the horizon at low angles.
+ float fog=.32*smoothstep(90.,460.,d)+.68*smoothstep(155.,760.,d);
+ c=mix(c,vec3(.64,.77,.83),fog);
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
  }`
@@ -700,6 +807,8 @@ async function landscape(scene,renderer,sun){
   return face
  })
  function setFlat(enabled){
+  scene.background=enabled?null:haze
+  millGroup.visible=!enabled
   print.visible=enabled
   land.visible=sea.visible=!enabled
   renderer.shadowMap.needsUpdate=true
@@ -782,7 +891,22 @@ async function landscape(scene,renderer,sun){
   return 2.5+T.MathUtils.clamp((margin-2)/10,0,1)*(1.6+1.2*Math.sin(x*.13)*Math.sin(y*.12))
  }
  // Clip patches and their shadows to the same hex in tile coordinates.
+ // World-space wave fronts cross tile boundaries regardless of local rotation.
+ const wind=`
+ uniform float clockTime;
+ float gustAt(float t){
+  return smoothstep(-.98,1.23,sin(.74*t)+.41*sin(1.19*t+.6)+.33*cos(.37*t));
+ }
+ vec2 breeze(vec2 p){
+  float t=clockTime-dot(p,vec2(.031,.013));
+  float gust=gustAt(t);
+  float eddy=sin(3.7*t+p.y*.29)+.55*sin(6.21*t-p.x*.43);
+  return vec2(.32+.78*gust+.12*eddy,.13+.23*gust+.075*sin(t*.62)+.055*eddy);
+ }
+ `
  function fieldShader(s){
+  s.uniforms.clockTime=time
+  s.vertexShader=wind+s.vertexShader
   s.vertexShader='varying vec2 fieldXY;\n'+s.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
    vec2 p=(instanceMatrix*vec4(position,1.)).xy;
@@ -793,7 +917,10 @@ async function landscape(scene,renderer,sun){
    float wave=sin(.38*p.x+.24*p.y)+.55*cos(.73*p.y-.29*p.x);
    float rise=clamp((margin-2.)/10.,0.,1.)*(1.6+1.2*sin(fieldXY.x*.13)*sin(fieldXY.y*.12));
    float stature=(.96+.14*wave)*mix(.65,1.,smoothstep(.2,3.4,margin));
-   drift+=position.z*vec2(.22*wave,.15*cos(.48*p.x));
+   float yard=length(mat2(modelMatrix)*fieldXY-vec2(${millSite.x.toFixed(2)},${millSite.y.toFixed(2)}));
+   stature*=smoothstep(8.,11.,yard);
+   vec2 flow=breeze((modelMatrix*vec4(p,0.,1.)).xy);
+   drift+=position.z*(vec2(.16*wave,.13*cos(.48*p.x))+1.45*transpose(mat2(modelMatrix))*flow);
    transformed.xy+=transpose(mat2(instanceMatrix))*drift/dot(instanceMatrix[0].xy,instanceMatrix[0].xy);
    transformed.z=position.z*stature+(2.5+rise-.18-instanceMatrix[3].z)/instanceMatrix[2].z;
   `)
@@ -826,7 +953,7 @@ async function landscape(scene,renderer,sun){
    let seed=761
    for(let i=0;i<216;i++){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0
-    if(seed/4294967296>.42)kept.push(...src.subarray(i*stride,(i+1)*stride))
+    if(seed/4294967296>.81)kept.push(...src.subarray(i*stride,(i+1)*stride))
    }
    geo.setIndex(new T.BufferAttribute(new Uint16Array([...kept,...src.subarray(216*stride)]),1))
   }
@@ -843,6 +970,16 @@ async function landscape(scene,renderer,sun){
   mat.onBeforeCompile=s=>{
    muteLandscape(s)
    if(name==='grain')fieldShader(s)
+   if(name==='sheep'){
+    s.vertexShader='attribute vec2 gait;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+     #include <begin_vertex>
+     float head=smoothstep(.25,.54,-position.y)*smoothstep(.28,.5,position.z);
+     float pitch=head*gait.x*1.36;
+     vec2 neck=vec2(-.31,.43);
+     transformed.yz=neck+mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch))*(position.yz-neck);
+     transformed.y+=sign(position.x*position.y)*gait.y*.105*(1.-smoothstep(.02,.32,position.z));
+    `)
+   }
    if(!leaf&&name!=='trunk')return
    if(leaf)s.fragmentShader=s.fragmentShader.replace('#include <alphatest_fragment>',`
     #ifdef ALPHA_TO_COVERAGE
@@ -853,18 +990,305 @@ async function landscape(scene,renderer,sun){
      if(diffuseColor.a<.31)discard;
     #endif
    `)
+   if(name==='grain')return
    s.uniforms.clockTime=time
-   s.vertexShader='uniform float clockTime;\n'+s.vertexShader.replace('#include <project_vertex>',`
-    vec3 w=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
-    float t=clockTime-w.x*.031-w.y*.013;
-    float gust=smoothstep(.22,.94,sin(t*.84));
-    vec3 bend=vec3(position.z*(.015+gust*(.11+.045*sin(t*4.+w.y))),0.,0.);
-    transformed+=transpose(mat3(instanceMatrix))*bend/length(instanceMatrix[0].xyz);
+   s.vertexShader=wind+s.vertexShader.replace('#include <project_vertex>',`
+    vec3 w=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+    vec2 bend=breeze(w.xy)*position.z*${name==='grass'?'.42':'.105'};
+    transformed.xy+=transpose(mat2(instanceMatrix))*bend/length(instanceMatrix[0].xyz);
     #include <project_vertex>
    `)
   }
-  mat.customProgramCacheKey=()=>name==='grain'?'field':leaf?'foliage':name==='trunk'?'trunk':'wildlife'
+  mat.customProgramCacheKey=()=>name==='grain'?'field':leaf?'foliage':name==='trunk'?'trunk':name
  }))
+ // Batch the tower and rotor separately. All wheat tiles share these two meshes.
+ function millGeometry(rotor){
+  const positions=[],normals=[],colors=[]
+  const timber=0x59321e,oak=0x966239,iron=0x342722
+  function part(shape,color,x,y,z,angle=0){
+   const g=shape.toNonIndexed().translate(x,y,z).rotateZ(angle)
+   positions.push(...g.attributes.position.array)
+   normals.push(...g.attributes.normal.array)
+   const c=new T.Color(color)
+   for(let i=0;i<g.attributes.position.count;i++)colors.push(c.r,c.g,c.b)
+   g.dispose()
+   shape.dispose()
+  }
+  const box=(color,x,y,z,w,d,h,a)=>part(new T.BoxGeometry(w,d,h),color,x,y,z,a)
+  const ring=(color,z,base,top,h)=>part(new T.CylinderGeometry(top,base,h,32).rotateX(Math.PI/2),color,0,0,z)
+  if(rotor){
+   // Build flat in XY, then tilt the whole wheel upright on its axle.
+   for(let i=0;i<4;i++){
+    const a=i*Math.PI/2
+    box(timber,0,6.2,0,.34,12.4,.42,a)
+    box(0xffedc1,1.21,7.95,0,2.15,8.46,.09,a)
+    box(oak,2.34,7.95,0,.16,8.65,.21,a)
+    box(oak,1.2,7.95,.045,.09,8.6,.13,a)
+    for(let k=0;k<=8;k++)box(k%4?oak:timber,1.17,3.7+1.06*k,.04,2.58,.115,.19,a)
+   }
+   ring(timber,0,1.04,1.04,.85)
+   ring(iron,.46,.76,.76,.19)
+   ring(0xe6a95a,.65,.4,.34,.28)
+  }else{
+   ring(0x90705a,0,6.65,6.35,3)
+   ring(0xe8cca0,9.6,6.18,4.05,17.6)
+   // Scattered blocks break up the limewash along the taper.
+   for(let i=0;i<128;i++){
+    const z=1.8+(i%18)*.86,course=Math.floor(i/18)
+    box([0xd5af81,0xf2dcb6,0xc8a37c][(i+course)%3],0,-(6.26-.121*z),z,1.06,.13,.47,course*.898+Math.sin(i%18*43)*2.3)
+   }
+   ring(timber,17.9,4.48,4.48,.68)
+   for(let i=0;i<7;i++){
+    const r=5.15-i*.72
+    ring([0x85401e,0x9c502a,0x914326][i%3],18.65+i*.75,r,r-.91,.89)
+   }
+   ring(timber,23.75,.36,.13,.95)
+   for(let i=0;i<4;i++){
+    const a=i*Math.PI/2
+    box(timber,0,-4.99,11.1,1.85,.42,2.65,a)
+    box(0x25242a,0,-5.23,11.1,1.37,.08,2.18,a)
+    box(oak,0,-5.32,11.1,.12,.12,2.18,a)
+    box(oak,0,-5.32,11.1,1.37,.12,.13,a)
+    box(timber,0,-5.2,9.7,2.18,.7,.23,a)
+   }
+   box(timber,0,-5.84,3.5,3.12,.65,5.1)
+   for(let i=0;i<6;i++)box(i%2?oak:0x845338,(i-2.5)*.43,-6.2,3.38,.4,.14,4.76)
+   for(const z of [2.2,4.65])box(iron,0,-6.32,z,2.6,.14,.18)
+   box(0xb99472,0,-6.54,1.02,3.72,1.6,.62)
+   part(new T.CylinderGeometry(.59,.59,3.6,16),iron,0,-5.33,17)
+  }
+  const g=new T.BufferGeometry()
+  for(const [name,data] of [['position',positions],['normal',normals],['color',colors]])
+   g.setAttribute(name,new T.Float32BufferAttribute(data,3))
+  return g
+ }
+ const millSite=new T.Vector2(22,-10)
+ const millGroup=new T.Group(),mills=[]
+ scene.add(millGroup)
+ const towerGeo=millGeometry(false),wheelGeo=millGeometry(true)
+ const millMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.88})
+ function addMill(cx,cy,z,id){
+  const tower=new T.Mesh(towerGeo,millMat)
+  tower.position.set(cx+millSite.x,cy+millSite.y,z-1.1)
+  tower.rotation.z=-.34
+  tower.castShadow=tower.receiveShadow=true
+  const wheel=new T.Mesh(wheelGeo,millMat)
+  wheel.position.set(0,-7.1,17)
+  wheel.rotation.set(Math.PI/2,0,id*1.73)
+  tower.add(wheel)
+  millGroup.add(tower)
+  mills.push({wheel,delay:tower.position.x*.031+tower.position.y*.013,speed:.36,last:time.value})
+ }
+ function spinMills(now){
+  for(const mill of mills){
+   const t=now-mill.delay,dt=Math.min(.15,Math.max(0,now-mill.last))
+   // Match gustAt in the vegetation shader, with a short mechanical lag.
+   const gust=T.MathUtils.smoothstep(Math.sin(.74*t)+.41*Math.sin(1.19*t+.6)+.33*Math.cos(.37*t),-.98,1.23)
+   mill.speed=T.MathUtils.damp(mill.speed,.32+1.24*gust,1.55,dt)
+   mill.wheel.rotation.z-=mill.speed*dt
+   mill.last=now
+  }
+ }
+
+ const flock=[],birds=[]
+ const sandMat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide})
+ const grainNoise=`
+ float speck(vec2 p){
+  vec2 i=floor(p),f=fract(p);
+  f=f*f*(3.-2.*f);
+  vec4 a=fract(sin(dot(i,vec2(41.,289.))+vec4(0.,41.,289.,330.))*43758.5);
+  return mix(mix(a.x,a.y,f.x),mix(a.z,a.w,f.x),f.y);
+ }
+ `
+ sandMat.onBeforeCompile=s=>{
+  s.uniforms.clockTime=time
+  s.vertexShader='varying vec3 coastPos;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   coastPos=position;
+  `)
+  s.fragmentShader=swellShader+grainNoise+'uniform float clockTime; varying vec3 coastPos;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec2 q=coastPos.xy;
+   float grain=speck(q*8.);
+   float churn=speck(q*1.4+clockTime*.58)+.45*speck(q*4.-clockTime*.73);
+   float wet=coastPos.z-waterLevel(q,clockTime);
+   float runup=wet-.52*churn-.18*grain;
+   diffuseColor.rgb*=mix(.54,1.,smoothstep(-.85,1.1,coastPos.z))*(.87+.26*grain);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.55,.49),.7*(1.-smoothstep(.04,.85,runup)));
+   float froth=1.-smoothstep(.06,.48,abs(runup-.36));
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.95,1.,1.),froth*smoothstep(.17,.95,churn+grain*.3));
+  `)
+ }
+ const gullMat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
+ const spray=new T.ShaderMaterial({
+  uniforms:{clockTime:time},transparent:true,depthWrite:false,
+  vertexShader:wind+swellShader+`
+   attribute vec2 kind;
+   varying vec4 tint;
+   varying float phase;
+   void main(){
+    float seed=kind.x;
+    phase=seed*103.;
+    vec3 p=position;
+    float diameter;
+    if(kind.y<0.){
+     // Droplets break off the rising crest and fall back into the wash.
+     float wave=dot(p.xy,vec2(.09,.22))-clockTime*1.5;
+     float life=fract((2.47-wave+seed*1.4)*.159155);
+     float arc=clamp(life*4.,0.,1.);
+     p.z=waterLevel(p.xy,clockTime)+4.*arc*(1.-arc)*(.6+seed*1.45);
+     p.xy+=vec2(cos(phase),sin(phase))*arc*1.6;
+     diameter=110.+seed*170.;
+     tint=vec4(.9,1.,1.,.88*sin(arc*3.14159));
+    }else{
+     bool dust=kind.y>4.;
+     float t=clockTime-dot(p.xy,vec2(.031,.013));
+     float duration=(dust?6.8:4.8)+2.7*fract(seed*73.);
+     float life=fract(seed+clockTime/duration);
+     // Integrate positive forward speed, so a fading gust cannot pull a plume backwards.
+     float drift=life+(.18*sin(t*.74)+.08*sin(t*1.19))*sin(life*3.14159)/duration;
+     float gust=gustAt(t);
+     float lane=fract(seed*431.)-.5;
+     float along=dust?mix(-39.,45.,drift):mix(-1.,20.,drift*drift);
+     float curl=sin(phase+t*.81+lane*5.);
+     p.xy+=vec2(along,along*.32+lane*(dust?63.:6.)+curl*(dust?2.3:1.25));
+     float envelope=sin(life*3.14159);
+     p.z+=envelope*((dust?4.:2.)+2.*curl+2.4*gust)+sin(phase)*(dust?2.6:1.4);
+     if(!dust)p.z-=life*life*10.;
+     diameter=(dust?11900.:6700.)*(.62+fract(seed*163.))*(.6+life);
+     tint=vec4(dust?vec3(.95,.55,.21):vec3(.93,.97,1.),
+       envelope*(.28+.72*gust)*(dust?.24:.145*(1.-smoothstep(.65,1.,life))));
+    }
+    vec4 eye=viewMatrix*vec4(p,1.);
+    gl_Position=projectionMatrix*eye;
+    gl_PointSize=clamp(diameter/max(1.,-eye.z),1.,152.);
+   }`,
+  fragmentShader:grainNoise+`
+   varying vec4 tint;
+   varying float phase;
+   void main(){
+    vec2 uv=gl_PointCoord-.5;
+    float r=length(uv);
+    if(r>.5)discard;
+    float billow=.32+.68*speck(uv*4.+phase)+.29*speck(uv*11.-phase);
+    gl_FragColor=vec4(tint.rgb,tint.a*billow*(1.-smoothstep(.01,.5,r)));
+    #include <colorspace_fragment>
+   }`
+ })
+ function shoreline(tiles,x,y,id,sand,tints,flakes){
+  for(let side=0;side<6;side++){
+   const a=side*Math.PI/3,u=Math.cos(a),v=Math.sin(a)
+   if(tiles.some(([tx,ty])=>Math.hypot(tx-x-86.603*u,-ty-y-86.603*v)<2))continue
+   const cx=x+43.30127*u,cy=y+43.30127*v
+   if((id*7+side)%5===1){
+    for(let i=0;i<2;i++)birds.push({cx:cx+u*20,cy:cy+v*20,phase:id+i*1.45})
+   }
+   // At an inward corner the adjacent beach runs back towards this edge.
+   const corner=sign=>{
+    const angle=a+sign*Math.PI/3
+    return tiles.some(([tx,ty])=>Math.hypot(tx-x-86.603*Math.cos(angle),-ty-y-86.603*Math.sin(angle))<2)?-1:1
+   }
+   const left=corner(-1),right=corner(1)
+   let prev
+   for(let i=0;i<=36;i++){
+    const t=i*50/36-25
+    const width=7+(1.3*Math.sin(t*.31+id)+.6*Math.cos(t*.74))*Math.min(1,(25-Math.abs(t))/6)
+    const row=[[-.17,2.54],[width*.56,.85],[width,-1.6],[width+3,-3.5]].map(([d,z],k)=>{
+     const lateral=t*(1+(t<0?left:right)*Math.max(d,0)/43.30127)
+     return [cx+u*d-v*lateral,cy+v*d+u*lateral,z,k]
+    })
+    for(let j=0;j<3;j++){
+     const d=Math.random()*2.8-1.2
+     flakes.push(row[2][0]+u*d,row[2][1]+v*d,-2,Math.random(),-1)
+    }
+    if(prev)for(let k=0;k<3;k++){
+     for(const [px,py,z,j] of [prev[k],row[k],row[k+1],prev[k],row[k+1],prev[k+1]]){
+      const light=(1-.16*j)*(.95+.05*Math.sin(px*7+py))
+      sand.push(px,py,z)
+      tints.push(.92*light,.68*light,.36*light)
+     }
+    }
+    prev=row
+   }
+  }
+ }
+ let wings
+ function addEffects(sand,tints,flakes){
+  const beach=new T.BufferGeometry()
+  beach.setAttribute('position',new T.Float32BufferAttribute(sand,3))
+  beach.setAttribute('color',new T.Float32BufferAttribute(tints,3))
+  beach.computeVertexNormals()
+  land.add(new T.Mesh(beach,sandMat))
+  const particles=new T.BufferGeometry()
+  const data=new T.InterleavedBuffer(new Float32Array(flakes),5)
+  particles.setAttribute('position',new T.InterleavedBufferAttribute(data,3,0))
+  particles.setAttribute('kind',new T.InterleavedBufferAttribute(data,2,3))
+  const cloud=new T.Points(particles,spray)
+  cloud.frustumCulled=false
+  land.add(cloud)
+  const geo=new T.BufferGeometry(),colors=[]
+  wings=new T.BufferAttribute(new Float32Array(birds.length*15*3),3)
+  for(const bird of birds)for(let i=0;i<15;i++){
+   const c=i===5||i===11?.055:1
+   colors.push(c,c,c)
+  }
+  geo.setAttribute('position',wings)
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  const gulls=new T.Mesh(geo,gullMat)
+  gulls.frustumCulled=false
+  land.add(gulls)
+ }
+ function animate(t){
+  spinMills(t)
+  let index=0
+  for(const {cx,cy,phase} of birds){
+   const a=t*.48+phase,u=Math.cos(a),v=Math.sin(a)
+   const flap=Math.sin(t*6+phase)*Math.max(0,Math.sin(t*1.35+phase))
+   function vertex(x,y,z){
+    wings.setXYZ(index++,cx+(25+x)*u-y*v,cy+(25+x)*v+y*u,19+Math.sin(a*3)*4+z)
+   }
+   for(const side of [-1,1]){
+    vertex(0,.8,0);vertex(0,-.65,0);vertex(side*2.2,.3,.8+flap)
+    vertex(0,-.65,0);vertex(side*2.2,.3,.8+flap);vertex(side*5,-1,.25+2*flap)
+   }
+   vertex(0,1.6,.15);vertex(-.5,-1.3,0);vertex(.5,-1.3,0)
+  }
+  if(wings)wings.needsUpdate=true
+  for(const s of flock){
+   const {home,pos,size,cluster,i,gait,meshes}=s
+   if(t>=s.end){
+    s.walk=!s.walk
+    s.start=t
+    if(s.walk){
+     const a=Math.random()*6.28,r=2+Math.random()*5
+     s.from=pos.clone()
+     s.target=home.clone().add(new T.Vector3(r*Math.cos(a),r*Math.sin(a),0))
+     s.heading=Math.atan2(s.target.y-pos.y,s.target.x-pos.x)+Math.PI/2
+     s.oldAngle=s.angle
+     s.end=t+1+s.target.distanceTo(pos)/2.6
+    }else s.end=t+3+Math.random()*8
+   }
+   const step=s.walk?Math.sin(t*10+s.phase):0
+   if(s.walk){
+    const delta=s.heading-s.oldAngle
+    s.angle=s.oldAngle+Math.atan2(Math.sin(delta),Math.cos(delta))*T.MathUtils.smoothstep(t-s.start,0,.75)
+    pos.lerpVectors(s.from,s.target,T.MathUtils.smoothstep(t,s.start+.45,s.end))
+   }
+   const x=pos.x-cluster.x,y=pos.y-cluster.y,c=Math.cos(cluster.turn),b=Math.sin(cluster.turn)
+   pos.z=cluster.height(x*c+y*b,y*c-x*b)-.12+.12*Math.abs(step)
+   dummy.position.copy(pos)
+   dummy.rotation.set(0,0,s.angle)
+   dummy.scale.setScalar(size)
+   dummy.updateMatrix()
+   gait.setXY(i,s.walk?0:T.MathUtils.smoothstep(Math.sin(t*1.6+s.phase),-.94,.14),step)
+   gait.needsUpdate=true
+   for(const mesh of meshes){
+    mesh.setMatrixAt(i,dummy.matrix)
+    mesh.instanceMatrix.needsUpdate=true
+   }
+  }
+ }
+
  const dummy=new T.Object3D()
  let key
  function build(tiles){
@@ -872,8 +1296,12 @@ async function landscape(scene,renderer,sun){
   const next=JSON.stringify(tiles.map(a=>a.slice(0,3)))
   if(key===next)return
   key=next
-  for(const o of land.children)if(o.isInstancedMesh){o.customDepthMaterial?.dispose();o.dispose()}else o.geometry.dispose()
+  for(const o of land.children)if(o.isInstancedMesh){if(o.userData.privateGeo)o.geometry.dispose();o.customDepthMaterial?.dispose();o.dispose()}else o.geometry.dispose()
+  millGroup.clear()
+  mills.length=0
   land.clear()
+  flock.length=birds.length=0
+  const sand=[],tints=[],flakes=[]
   print.clear()
   terrain.length=clusters.length=0
   let seed=42
@@ -907,11 +1335,24 @@ async function landscape(scene,renderer,sun){
      h+=Math.min(1,h*.2)*(rough*1.25+2.8-4.5*ridge)
     }
     if(r===0){
-     const level=Math.min(4,Math.max(0,(Math.hypot(a,b)-6)/6))
-     h=.3+3.25*(clearance?level:Math.floor(level))*clamp((b+24)/13)+rough*.42
+     // Broad clay benches with weathered lips and shallow, uneven caps.
+     const fold=Math.sin(.105*x+id)*Math.cos(.142*y)+.38*Math.sin(.23*y+.08*x)
+     const level=clamp((Math.hypot(a,b)+1.65*fold-6)/25)*4
+     const bench=Math.floor(level)+T.MathUtils.smoothstep(level%1,.68,1)
+     const cut=3*Math.sin(a*.21+id)+2.1*Math.cos(b*.34)+fold
+     const slope=T.MathUtils.smoothstep(e,1,11+cut)
+     const top=.45+3.23*(clearance?level:bench)*clamp((b+24)/13)
+     return 2.5+slope*Math.max(0,top+.66*fold+.09*rough)
     }
     if(r===5)h=3+2.7*Math.sin(x*.21+Math.sin(y*.13)+y*.1)
     return 2.5+clamp((e-2)/10)*Math.max(0,h)
+   }
+   shoreline(tiles,cx,cy,id,sand,tints,flakes)
+   if(r===2||r===5){
+    for(let i=0;i<(r===5?580:240);i++){
+     const [x,y]=r===5?[0,0]:i%3?[-7,6]:[15,-6]
+     flakes.push(cx+x*cos-y*sin,cy+x*sin+y*cos,r===5?5:height(x,y),Math.random(),r)
+    }
    }
    const palette=[0xffb295,0xb8f19b,0xc8d3ef,0xffdf8c,0xcaff97,0xffdeab]
    terrain.push({x:cx,y:cy,height,edge,cos,sin})
@@ -957,7 +1398,7 @@ async function landscape(scene,renderer,sun){
     }
    }
    for(let i=startIndex;i<indices.length;i++)indices[i]=shared.get(indices[i])??indices[i]
-   clusters.push({x:cx,y:cy,turn,batches,pairs:[],high:false})
+   clusters.push({x:cx,y:cy,turn,height,batches,pairs:[],high:false})
    ranges.push([startIndex,indices.length-startIndex,r])
    function put(type,color,x,y,z,w,d,h,angle=0){
     dummy.position.set(cx+x*cos-y*sin,cy+x*sin+y*cos,z)
@@ -967,16 +1408,16 @@ async function landscape(scene,renderer,sun){
     ;(batches[type]??=[]).push([dummy.matrix.clone(),new T.Color(color).multiplyScalar(.84+.28*rand())])
    }
    if(r===3){
-    // 6,495 square units / 8.1² gives ~99 patches after clipping, down from 131.
-    const spacing=8.1
+    addMill(cx,cy,height(millSite.x*cos+millSite.y*sin,millSite.y*cos-millSite.x*sin),id)
+    const spacing=10.8
     batches.grain=[]
     for(let row=-6;row<=6;row++)for(let col=-6;col<=6;col++){
      const x=(col+(row&1)*.5)*spacing
      const y=row*spacing
-     if(edge(x,y)<-6)continue
+     if(edge(x,y)<-8)continue
      dummy.position.set(x,y,height(x,y))
      dummy.rotation.set(0,0,Math.floor(rand()*2)*Math.PI)
-     dummy.scale.set(2.04,2.04,4.25)
+     dummy.scale.set(2.77,2.77,6.25)
      dummy.updateMatrix()
      batches.grain.push([dummy.matrix.clone(),new T.Color(0xffda89)])
     }
@@ -1011,6 +1452,7 @@ async function landscape(scene,renderer,sun){
   geo.computeVertexNormals()
   for(const range of ranges)geo.addGroup(...range)
   land.add(new T.Mesh(geo,ground))
+  addEffects(sand,tints,flakes)
   function instances({geo,mat},list,field){
    const obj=new T.InstancedMesh(geo,mat,list.length)
    if(mat.alphaTest)obj.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:mat.map,alphaTest:mat.alphaTest,side:T.DoubleSide})
@@ -1028,17 +1470,38 @@ async function landscape(scene,renderer,sun){
   for(const cluster of clusters){
    for(const [type,list] of Object.entries(cluster.batches)){
     const field=type==='grain'?cluster:null
-    const base=instances(models[type],list,field)
+    const gait=type==='sheep'?new T.InstancedBufferAttribute(new Float32Array(list.length*2),2):null
+    function make(model){
+     if(!gait)return instances(model,list,field)
+     const geo=model.geo.clone()
+     geo.setAttribute('gait',gait)
+     const obj=instances({geo,mat:model.mat},list,field)
+     obj.userData.privateGeo=true
+     obj.frustumCulled=false
+     return obj
+    }
+    const base=make(models[type])
+    const meshes=[base]
     if(models['hd-'+type]){
-     const high=instances(models['hd-'+type],list,field)
+     const high=make(models['hd-'+type])
+     meshes.push(high)
      high.visible=false
      cluster.pairs.push([base,high])
     }
+    if(gait)list.forEach(([m],i)=>{
+     const home=new T.Vector3().setFromMatrixPosition(m)
+     flock.push({home,pos:home.clone(),size:m.elements[10],angle:Math.random()*6.28,
+      phase:Math.random()*9,end:time.value+Math.random()*6,cluster,i,gait,meshes})
+    })
    }
    delete cluster.batches
   }
   detail(zoom,focus)
-  for(const o of land.children)o.castShadow=o.receiveShadow=true
+  // Animated geometry would leave silhouettes behind in the cached shadow map.
+  for(const o of land.children){
+   o.receiveShadow=true
+   o.castShadow=!o.geometry.hasAttribute('gait')&&o.material!==spray&&o.material!==gullMat
+  }
  }
  // Avoid rendering empty black texture slots during a cold Pages load.
  try{
@@ -1047,5 +1510,5 @@ async function landscape(scene,renderer,sun){
   $('panel').textContent=error.message+'. Reload to retry.'
   throw error
  }
- return {build,time,elevation,detail,setFlat}
+ return {build,animate,time,elevation,detail,setFlat}
 }

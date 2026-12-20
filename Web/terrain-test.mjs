@@ -11,8 +11,8 @@ try{
  page.on('pageerror',e=>errors.push(e.message))
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
  const source=await readFile(new URL('app.js',import.meta.url),'utf8')
- const fixture=source.replace(/\nrequest\(\{seats\}\)/,'').replace('Math.random()*6','0')+`
-  state={tiles:[[0,0,2,6],[86.60254,0,4,8],[43.30127,75,3,4]],sites:[],edges:[],ports:[],robber:-1}
+ const fixture=source.replace(/\nrequest\(\{seats\}\)/,'').replace('Math.floor(Math.random()*6)','0')+`
+  state={tiles:[[0,0,2,6],[86.60254,0,4,8],[43.30127,75,3,4]],sites:[[-43.30127,-25],[-43.30127,25]],edges:[],ports:[[0,1,3]],robber:-1}
   draw(false)
   renderer.setAnimationLoop(null)
   window.captureOre=()=>{
@@ -55,6 +55,7 @@ try{
  await page.goto('http://localhost/')
  await page.waitForFunction(()=>window.captureOre!==undefined)
  await page.waitForLoadState('networkidle')
+ assert.equal(await page.locator('.port').innerText(),'Grain 2:1')
  const mode=page.getByRole('group',{name:'Board view'})
  const flat=mode.getByRole('button',{name:'2D'})
  const relief=mode.getByRole('button',{name:'3D'})
