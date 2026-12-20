@@ -79,62 +79,60 @@ function material(n,red){
  map.colorSpace=T.SRGBColorSpace
  return new T.MeshStandardMaterial({map})
 }
-function tray(){
- const el=document.createElement('div')
- el.style.cssText='position:fixed;z-index:100;left:50%;top:45%;transform:translate(-50%,-50%);width:min(90vw,440px);background:#102d32;border:5px solid #a36b38;box-shadow:0 12px 50px #0009;border-radius:18px;overflow:hidden;text-align:center;font: bold 20px Georgia;color:#ffe3ac'
- const title=document.createElement('div')
- title.style.padding='12px'
- title.setAttribute('role','status')
- const renderer=new T.WebGLRenderer({antialias:true})
- renderer.setSize(880,480,false)
- renderer.domElement.style.cssText='display:block;position:static;width:100%;height:auto;aspect-ratio:11/6'
- renderer.shadowMap.enabled=true
- el.append(title,renderer.domElement)
- document.body.append(el)
- const scene=new T.Scene()
- const camera=new T.OrthographicCamera(-4.4,4.4,2.4,-2.4,.1,50)
- camera.position.set(0,-2,16)
- camera.lookAt(0,0,.5)
- const light=new T.DirectionalLight(0xffffff,2.3)
- light.position.set(-3,4,9)
- light.castShadow=true
- light.shadow.mapSize.set(1024,1024)
- light.shadow.bias=-.0003
- const felt=new T.Mesh(new T.PlaneGeometry(16,10),new T.MeshStandardMaterial({color:0x18504b}))
- felt.receiveShadow=true
- scene.add(felt,light,new T.AmbientLight(0xffffff,1.45))
- const dice=[false,true].map(red=>{
-  const mesh=new T.Mesh(new T.BoxGeometry(),values.map(n=>material(n,red)))
-  mesh.castShadow=true
-  scene.add(mesh)
-  return mesh
- })
- return {el,renderer,scene,camera,dice,title}
-}
-let view
-export async function showRoll(label,numbers,opening=false){
- const frames=trajectory(numbers)
- const {el,renderer,scene,camera,dice,title}=view??=tray()
- el.hidden=false
- title.textContent=label
- const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:opening?780:1250
- const start=performance.now()
- await new Promise(resolve=>{
-  function tick(now){
-   const t=duration?Math.max(0,Math.min(1,(now-start)/duration)):1
-   const frame=frames[Math.round(t*(frames.length-1))]
-   dice.forEach((mesh,i)=>{
-    mesh.position.copy(frame[i].p)
-    mesh.quaternion.copy(frame[i].q)
-   })
-   renderer.render(scene,camera)
-   if(t<1)requestAnimationFrame(tick)
-   else resolve()
-  }
-  requestAnimationFrame(tick)
- })
- title.textContent=label+' · '+numbers.join(' + ')+' = '+(numbers[0]+numbers[1])
- await new Promise(resolve=>setTimeout(resolve,opening?480:850))
- el.hidden=true
-}
 
+export function createDiceTable(scene){
+ const tray=new T.Group()
+ tray.name='Rolling table'
+ tray.position.set(-214,-218,6)
+ tray.scale.setScalar(16)
+ scene.add(tray)
+ const box=new T.BoxGeometry()
+ function plank(x,y,z,w,d,h,color){
+  const part=new T.Mesh(box,new T.MeshStandardMaterial({color}))
+  part.scale.set(w,d,h)
+  part.position.set(x,y,z)
+  tray.add(part)
+ }
+ // Local units match the four collision walls and floor in simulate().
+ plank(0,0,-.27,8.54,4.54,.5,0x633417)
+ plank(0,0,-.035,8,4,.07,0x135547)
+ for(const s of [-1,1]){
+  plank(0,s*2.13,.18,8.52,.26,.4,0x99552c)
+  plank(s*4.13,0,.18,.26,4,.4,0x99552c)
+  plank(0,s*2.13,.39,8.52,.055,.02,0xedbc64)
+  plank(s*4.13,0,.39,.055,4.2,.02,0xedbc64)
+ }
+ const dice=[false,true].map(red=>{
+  const die=new T.Mesh(box,values.map(n=>material(n,red)))
+  const shadow=new T.Mesh(new T.CircleGeometry(.54,24),
+   new T.MeshBasicMaterial({color:0x071c14,transparent:true,depthWrite:false}))
+  tray.add(shadow,die)
+  return {die,shadow}
+ })
+ function pose({die,shadow},p,q){
+  die.position.copy(p)
+  die.quaternion.copy(q)
+  shadow.position.set(p.x+.09,p.y-.06,.007)
+  shadow.material.opacity=.37/Math.max(1,p.z*1.8)
+ }
+ function reset(){
+  dice.forEach((d,i)=>pose(d,new T.Vector3(i?1:-1,0,.5),new T.Quaternion()))
+ }
+ reset()
+ async function roll(numbers,opening){
+  const frames=trajectory(numbers)
+  const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:opening?850:1350
+  const start=performance.now()
+  await new Promise(resolve=>{
+   function tick(now){
+    const t=duration?T.MathUtils.clamp((now-start)/duration,0,1):1
+    const frame=frames[Math.round(t*(frames.length-1))]
+    dice.forEach((d,i)=>pose(d,frame[i].p,frame[i].q))
+    if(t<1)requestAnimationFrame(tick)
+    else resolve()
+   }
+   requestAnimationFrame(tick)
+  })
+ }
+ return {center:tray.position,roll,reset}
+}
