@@ -78,4 +78,19 @@ try{
   assert.equal(await p.locator('.home').nth(seat).locator('.history [data-face="5"]').count(),1)
  }
  console.log('Private hands and public development plays passed for both seats.')
+ for(const n of [0,1,4]){
+  const result=await p.evaluate(async n=>{
+   const {hand,homes,feedback}=await import('./turn.js')
+   const game=(taken)=>({actor:0,current:0,winner:-1,choose:taken?0:-1,sites:[],edges:[],tiles:[],bank:[19],moves:[],
+    players:[taken?n:0,taken?0:n].map(ore=>({stock:[1,0,ore,0,0],dev:[0,0,0,0,0]}))})
+   const a=game(false),b=game(true)
+   hand(a,0,()=>{})
+   homes(a,['red','blue'],false,()=>[160,130],[])
+   await feedback(a,b,()=>[160,130],[],true)
+   hand(b,0,()=>{})
+   return document.querySelectorAll('#hand [data-face="2"]').length
+  },n)
+  assert.equal(result,n)
+ }
+ console.log('Monopoly hand counts passed for zero, one and four Ore.')
 }finally{await browser.close()}

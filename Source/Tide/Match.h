@@ -251,10 +251,20 @@ public:
     if(i==2)choose=(std::min)(2,sum(bank));
     if(i==3)choose=-1;
     break;
-   case K::Pick:
+   case K::Pick:{
+    int prior=p.stock[i];
     if(choose>0){draw(who,i);choose--;}
-    else{for(auto& other:players)if(&other!=&p){p.stock[i]+=other.stock[i];other.stock[i]=0;}choose=0;}
-    event+="collected "+std::string(resources[i])+".";break;
+    else{
+     for(auto& other:players)if(&other!=&p){
+      p.stock[i]+=other.stock[i];
+      other.stock[i]=0;
+     }
+     choose=0;
+    }
+    int gained=p.stock[i]-prior;
+    event+="collected "+std::to_string(gained)+" "+resources[i]+".";
+    break;
+   }
    case K::Trade:p.stock[i]-=rate(i);bank[i]+=rate(i);draw(who,k);event+="traded for "+std::string(resources[k])+".";break;
    case K::Deal:
     for(int r=0;r<5;r++){

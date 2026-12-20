@@ -3,6 +3,21 @@
 #include <set>
 
 int main(){
+ for(int ore:{0,1,4}){
+  tide::Match m(3,42);
+  m.setup=false;
+  m.players[0].dev[3]=1;
+  m.players[0].stock[2]=2;
+  m.players[1].stock[2]=ore/2;
+  m.players[2].stock[2]=ore-ore/2;
+  m.bank[2]-=2+ore;
+  assert(m.apply({tide::Kind::Play,3}));
+  assert(m.apply({tide::Kind::Pick,2}));
+  assert(m.players[0].stock[2]==2+ore);
+  assert(!m.players[1].stock[2]&&!m.players[2].stock[2]);
+  assert(m.bank[2]==17-ore);
+  assert(m.event=="Player 1 collected "+std::to_string(ore)+" Ore.");
+ }
  for(int n=2;n<=4;n++){
   std::set<int> starters;
   bool tie=false;

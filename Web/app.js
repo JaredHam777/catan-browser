@@ -280,9 +280,13 @@ async function request(payload){
   if(!payload.seats&&!state.roll&&data.roll&&data.die1){
    $('notice').textContent=''
    await animateRoll('Player '+(state.actor+1),[data.die1,data.die2])
+   frequencies[data.roll-2]++
+   if(settings.open)showDistribution()
   }
   if(payload.seats||state.current!==data.current)declines.clear()
   if(payload.seats){
+   frequencies.fill(0)
+   if(settings.open)showDistribution()
    homes(data,colors,true)
    diceTable.reset()
    $('diceResult').textContent='Ready to roll'
@@ -295,6 +299,12 @@ async function request(payload){
   resetTurn()
   confirmEnd=false
   $('controls').scrollTop=0
+  if(!payload.seats&&state.choose<0&&data.choose===0){
+   const result=$('monopolyResult')
+   result.textContent='Monopoly · '+data.event
+   result.getAnimations().forEach(animation=>animation.cancel())
+   result.animate([{opacity:1},{opacity:1,offset:.85},{opacity:0}],3600)
+  }
   state=data
   $('notice').textContent=''
   if(payload.replay)await startGame()
@@ -422,7 +432,39 @@ panel.onclick=e=>{
   }
  }else request({index:+cmd})
 }
+const settings=$('settings')
+const frequencies=Array(11).fill(0)
+function showDistribution(){
+ const total=frequencies.reduce((sum,n)=>sum+n,0)
+ $('rollTotal').textContent=total+' turn roll'+(total===1?'':'s')
+ const actual=frequencies.map(n=>100*n/(total||1))
+ const expected=frequencies.map((_,i)=>100*(6-Math.abs(i-5))/36)
+ const max=Math.ceil(Math.max(20,...actual)/10)*10
+ const x=i=>25+50*i,y=p=>188-168*p/max
+ const line=values=>values.map((v,i)=>x(i)+','+y(v)).join(' ')
+ $('distribution').innerHTML=`
+  <svg viewBox="0 0 550 200" preserveAspectRatio="none" aria-hidden="true">
+   ${[0,.25,.5,.75,1].map(k=>`<path d="M0 ${y(k*max)}h550" stroke="#416068"/>`).join('')}
+   <polyline points="${line(expected)}" fill="none" stroke="#a2dcd9" stroke-width="2.5" stroke-dasharray="7 5"/>
+   ${total?`<polygon points="25,188 ${line(actual)} 525,188" fill="#ffbd561f"/>
+    <polyline points="${line(actual)}" fill="none" stroke="#ffc570" stroke-linejoin="round" stroke-width="3"/>
+    ${actual.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="5" fill="#ffc570" stroke="#102c34" stroke-width="2"/>`).join('')}`:''}
+  </svg>
+  <table aria-label="Roll totals and counts"><thead><tr>${frequencies.map((_,i)=>`<th scope="col">${i+2}</th>`).join('')}</tr></thead>
+  <tbody><tr>${frequencies.map((n,i)=>`<td title="${actual[i].toFixed(1)}% of rolls">${n}</td>`).join('')}</tr></tbody></table>`
+ $('rollNote').textContent=total?'Counts appear below each total. Opening rolls are excluded.':'The match curve appears after the first turn roll.'
+}
+$('gear').onclick=()=>{
+ showDistribution()
+ settings.showModal()
+}
+$('closeSettings').onclick=()=>settings.close()
+settings.onclick=e=>{
+ if(e.target===settings)settings.close()
+}
+
 document.onkeydown=e=>{
+ if(settings.open)return
  if(e.key==='Escape'&&!lobby&&!busy&&state.winner<0){if(confirmEnd)confirmEnd=false;else paused=!paused;render()}
 }
 request({seats})

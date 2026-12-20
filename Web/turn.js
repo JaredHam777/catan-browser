@@ -92,7 +92,10 @@ function describe(s){
  rack.setAttribute('aria-label',`Player ${owner+1} hand, ${held.length} cards`)
 }
 export function hand(s,seat,send){
- if(owner!==seat){
+ // A missed or interrupted animation must never change the visible inventory.
+ const inventory=seat>=0?counts(s,seat):[]
+ const stale=inventory.some((n,i)=>held.filter(el=>el.isConnected&&Number(el.dataset.face)===i).length!==n)
+ if(owner!==seat||stale){
   owner=seat
   rack.replaceChildren()
   held=[]
