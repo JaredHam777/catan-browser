@@ -180,6 +180,47 @@ header{display:flex;align-items:center;justify-content:space-between;padding:9px
 #saveInfo{margin:0;font-size:14px}
 #settings button:disabled{opacity:.48;cursor:default}
 #settings .row button:enabled{border-color:#c4a46b;color:#ffda94}
+#board{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#resetView{font-size:13px;padding:8px}
+.touchHelp{display:none}
+@media(any-pointer:coarse){
+ .mouseHelp{display:none}
+ .touchHelp{display:block}
+ #rollTray:enabled::after{content:'Tap to roll'}
+ .hit:before{content:'';position:absolute;inset:50% auto auto 50%;width:32px;height:32px;transform:translate(-50%,-50%)}
+}
+@media(max-width:720px) and (orientation:portrait),(max-height:540px) and (orientation:landscape){
+ aside{min-width:0;font-size:14px}
+ header{padding:4px 10px;gap:4px}
+ #controls{padding:6px 10px 12px}
+ #panel>small,#panel>h1,#panel:has(.seatChoice)>hr{display:none}
+ #panel p,#panel hr,.row,.tabs{margin:5px 0}
+ #panel h2{font-size:18px;margin:4px 0}
+ #panel button:not(.swatches button){padding:7px 6px;min-height:38px}
+ .seatChoice{grid-template-columns:14px auto minmax(0,1fr) auto;gap:4px}
+ .seatChoice .swatches{grid-column:auto;gap:9px}
+ .swatches button{width:22px;height:22px;flex:none}
+ select[data-seat]{min-width:0;font-size:16px;padding:5px}
+ #rollArea{display:flex;align-items:center;gap:10px;padding:5px 10px}
+ #rollTray{width:38%;flex:none}
+ #dice{max-height:46px}
+ #diceResult{margin:0;font-size:13px}
+ #rollTray:enabled::after{font-size:12px}
+ .score{padding:2px 0;font-size:13px}
+ .score span,.balance{font-size:12px}
+ .hit:not(.ring){min-width:17px;min-height:17px}
+ .port{font-size:max(9px,1.66cqmin)}
+}
+@media(max-width:720px) and (orientation:portrait){
+ body{grid-template-columns:minmax(0,1fr);grid-template-rows:min(125vw,59dvh) minmax(0,1fr)}
+ body:has(.seatChoice){grid-template-rows:min(100vw,46dvh) minmax(0,1fr)}
+}
+@media(max-height:540px) and (orientation:landscape){
+ body{grid-template-columns:minmax(0,1fr) clamp(232px,30vw,270px)}
+ #viewMode button{padding:6px 8px}
+ .seatChoice .swatches{grid-column:3;justify-content:start}
+ .terms{gap:2px}
+}
 </style>
 <main>
 <div id="board"><canvas></canvas><div id="labels"></div></div>
@@ -192,6 +233,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:9px
   <button type="button" aria-pressed="true" title="Illustrated tiles">2D</button>
   <button type="button" aria-pressed="false" title="Living terrain">3D</button>
  </div>
+ <button id="resetView" type="button">Reset view</button>
  <button id="gear" aria-label="Settings" title="Settings" aria-haspopup="dialog">
   <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
    <path d="M10 2h4l.6 2.5 2 .9 2.3-1.3 2.8 3-1.4 2.2.7 1.7 2 .5v3l-2.5.6-.9 1.8 1 2.1-2.9 2.5-2.1-1.4-1.5.5-.6 2.4H10l-.6-2.5-1.9-.8-2.2 1.2-2.7-3 1.4-2.2-.7-1.8-2.3-.5V10l2.5-.6.8-1.8-1.2-2.2 3-2.7 2.2 1.4 1.2-.4z"/>

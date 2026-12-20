@@ -101,32 +101,67 @@ function groundPoint(e){
  return ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,0,1),0),new T.Vector3())
 }
 board.oncontextmenu=e=>e.preventDefault()
-board.onpointerdown=e=>{
- if(e.button!==2)return
- highlight=null;update()
- board.setPointerCapture(e.pointerId)
- drag=[e.clientX,e.clientY,yaw,tilt]
+const contacts=new Map()
+function gesture(){
+ const [a,b]=contacts.values()
+ if(!b)return a
+ return {clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2,
+  span:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))}
 }
-board.onlostpointercapture=()=>drag=null
+function captureGesture(){
+ // Leave implicit capture on placement buttons until a tap becomes a gesture.
+ for(const id of contacts.keys())board.setPointerCapture(id)
+}
+board.onpointerdown=e=>{
+ if(e.pointerType!=='touch'&&e.button!==2)return
+ if(!contacts.size&&highlight){highlight=null;update()}
+ contacts.set(e.pointerId,e)
+ drag=gesture()
+ if(contacts.size>1||e.button===2)captureGesture()
+}
+function release(e){
+ if(contacts.delete(e.pointerId))drag=gesture()
+}
+board.onpointerup=board.onpointercancel=release
+board.onlostpointercapture=e=>{
+ if(e.target===board)release(e)
+}
 board.onpointermove=e=>{
- if(!drag)return
- yaw=drag[2]-(e.clientX-drag[0])*.007
- tilt=T.MathUtils.clamp(drag[3]+(e.clientY-drag[1])*.006,.01,1.28)
+ if(!contacts.has(e.pointerId))return
+ contacts.set(e.pointerId,e)
+ const next=gesture()
+ if(next.span){
+  zoomAt(drag,next.span/drag.span,next)
+ }else{
+  const dx=next.clientX-drag.clientX,dy=next.clientY-drag.clientY
+  if(!board.hasPointerCapture(e.pointerId)){
+   if(Math.hypot(dx,dy)<6)return
+   captureGesture()
+  }
+  yaw-=dx*.007
+  tilt=T.MathUtils.clamp(tilt+dy*.006,.01,1.28)
+  update()
+ }
+ drag=next
+}
+function zoomAt(e,factor,destination=e){
+ const before=groundPoint(e),old=zoom
+ zoom=T.MathUtils.clamp(old*factor,1,22)
+ update()
+ const after=groundPoint(destination)
+ if(zoom>=old&&zoom>1&&before&&after)focus.add(before.sub(after)).clampLength(0,235)
+ if(zoom<old)focus.multiplyScalar((1-1/zoom)/(1-1/old))
  update()
 }
 board.addEventListener('wheel',e=>{
  e.preventDefault()
  highlight=null;update()
- const before=groundPoint(e),old=zoom
- zoom=T.MathUtils.clamp(old*Math.exp(-e.deltaY*(e.deltaMode?.04:.0014)),1,22)
- update()
- const after=groundPoint(e)
- if(zoom>old&&before&&after)focus.add(before.sub(after)).clampLength(0,235)
- if(zoom<old)focus.multiplyScalar((1-1/zoom)/(1-1/old))
- update()
+ zoomAt(e,Math.exp(-e.deltaY*(e.deltaMode?.04:.0014)))
 },{passive:false})
 board.ondblclick=e=>{
- if(e.target.closest('button'))return
+ if(!e.target.closest('button')&&!contacts.size)$('resetView').click()
+}
+$('resetView').onclick=()=>{
  highlight=null;zoom=1;yaw=0;tilt=.52;focus.set(0,0,0);update()
 }
 renderer.setAnimationLoop(t=>{
@@ -442,7 +477,7 @@ function render(){
  draw(live&&human)
  homes(state,colors,lobby,screenPoint,drawPieces.bases)
  if(lobby){
-  panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p>Right-drag to orbit. Scroll over a tile to zoom. Double-click open water or terrain to reset.</p>
+  panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p class="touchHelp">Drag to rotate · Pinch to zoom</p><p class="mouseHelp">Right-drag to orbit. Scroll over a tile to zoom. Double-click open water or terrain to reset.</p>
   <div class="row">${[2,3,4].map(n=>btn(n+' seats','n'+n,n===seats.length)).join('')}</div><hr>
   ${seats.map((id,i)=>`<div class="row seatChoice">${player(i)} <select aria-label="Player ${i+1}" data-seat="${i}">${Object.entries(types).map(([j,name])=>`<option value="${j}" ${id===Number(j)?'selected':''}>${name}</option>`).join('')}</select>${swatches(i)}</div>`).join('')}
   <p class="balance" title="Best junction production per 36 rolls and the difference between the strongest and weakest simulated two-site drafts">${balance(state)}</p>

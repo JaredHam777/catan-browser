@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 
 const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']})
 try{
- const page=await browser.newPage({viewport:{width:985,height:640}})
+ const page=await browser.newPage({hasTouch:true,viewport:{width:985,height:640}})
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
@@ -79,6 +79,43 @@ try{
  assert.deepEqual(await anchors(),rotated)
  await page.locator('#board').dblclick({position:{x:100,y:100}})
  const largest=await page.evaluate(()=>window.captureOre())
+ await page.locator('#resetView').click()
+ const session=await page.context().newCDPSession(page)
+ const touch=(type,...points)=>session.send('Input.dispatchTouchEvent',{
+  type:'touch'+type,touchPoints:points.map(([x,y,id],index)=>({x,y,id:id??index}))
+ })
+ for(const [width,height] of [[390,844],[844,390]]){
+  const previous=await anchors()
+  await page.setViewportSize({width,height})
+  await page.waitForFunction(old=>document.querySelector('.token').style.cssText!==old,previous[0])
+  const initial=await anchors()
+  await page.evaluate(()=>{
+   const hit=document.createElement('button')
+   hit.className='hit'
+   hit.style.cssText='position:absolute;left:80px;top:130px;width:40px;height:40px'
+   hit.onclick=()=>window.taps++
+   window.taps=0
+   document.querySelector('#board').append(hit)
+  })
+  await page.touchscreen.tap(100,150)
+  await touch('Start',[100,150])
+  await touch('Move',[180,175])
+  await touch('End')
+  assert.equal(await page.evaluate(()=>window.taps),1)
+  const turned=await anchors()
+  assert.notDeepEqual(turned,initial)
+  await touch('Start',[140,180],[240,180])
+  await touch('Move',[90,180],[290,180])
+  const pinched=await anchors()
+  assert.notDeepEqual(pinched,turned)
+  await touch('End',[290,180,1])
+  await touch('Move',[130,180])
+  await touch('End')
+  assert.notDeepEqual(await anchors(),pinched)
+  await page.locator('#resetView').tap()
+  assert.deepEqual(await anchors(),initial)
+  await page.locator('.hit').evaluate(e=>e.remove())
+ }
  assert.deepEqual(errors,[])
  // Allow sparse silhouette changes, but reject bands of alternating fragments.
  assert.ok(largest<240,`Ore flicker: ${largest} abrupt changes in one step`)
