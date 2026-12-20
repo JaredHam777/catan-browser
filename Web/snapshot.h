@@ -32,6 +32,7 @@ inline const char* serializeMatch(const tide::Match& m,const RollLog& rolls){
  s<<"{\"event\":\""<<m.event<<"\"";
  field("actor",m.actor());field("winner",m.winner);field("round",m.round);
  field("firstSeat",m.firstSeat);
+ field("die1",m.die1);field("die2",m.die2);
  field("setup",m.setup);
  list("opening",rolls,[&](auto r){s<<'['<<r.seat<<','<<r.left<<','<<r.right<<']';});
  field("robber",m.robber);field("roll",m.roll);field("current",m.current);

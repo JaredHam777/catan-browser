@@ -30,6 +30,8 @@ jobs:
           sed '/<!doctype html>/a <html lang="en" data-wasm>' Web/index.html > site/index.html
           cp Web/{app,offline}.js Web/node_modules/three/build/three.{module,core}.js site/
           cp Web/node_modules/three/LICENSE site/three-license.txt
+          cp Web/dice.js Web/node_modules/cannon-es/dist/cannon-es.js site/
+          cp Web/node_modules/cannon-es/LICENSE site/cannon-license.txt
           cp Content/Atlas.png site/atlas.png
           cp Content/Hand.png site/hand.png
       - uses: actions/upload-pages-artifact@v3

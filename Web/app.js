@@ -168,6 +168,28 @@ function hand(p){
  }).join('')
  return faces?`<div class="row">${faces}</div>${goods(p.stock)}<br>${goods(p.dev,cards)}`:'<p>No cards yet</p>'
 }
+async function animateRoll(label,numbers,opening=false){
+ try{
+  const {showRoll}=await import('./dice.js')
+  await showRoll(label,numbers,opening)
+ }catch(error){
+  console.error(error)
+ }
+}
+async function startGame(){
+ busy=true
+ panel.inert=true
+ let previous=-1,round=0
+ for(const [seat,a,b] of state.opening||[]){
+  if(seat<=previous)round++
+  previous=seat
+  await animateRoll((round?'Tie-break':'Opening roll')+' · P'+(seat+1),[a,b],true)
+ }
+ busy=false
+ panel.inert=false
+ lobby=false
+ render()
+}
 async function request(payload){
  if(busy)return
  busy=true
@@ -178,6 +200,10 @@ async function request(payload){
   const response=offline?null:await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,version:state?.version})})
   const data=offline?offline(payload):await response.json()
   if(data.error)throw Error(data.error)
+  if(!payload.seats&&!state.roll&&data.roll&&data.die1){
+   $('notice').textContent=''
+   await animateRoll('Player '+(state.actor+1),[data.die1,data.die2])
+  }
   state=data
   $('notice').textContent=''
   render()
@@ -203,7 +229,7 @@ function render(){
  const human=!seats[actor]
  const live=!lobby&&!paused&&winner<0
  draw(live&&human)
- $('round').textContent=lobby?'Local table':`Round ${state.round}  ·  Dice ${roll||'–'}`
+ $('round').textContent=lobby?'Local table':`Round ${state.round}  ·  Dice ${roll&&state.die1?state.die1+' + '+state.die2+' = '+roll:roll||'–'}`
  $('hint').textContent=lobby?'Choose your seats':paused?'Paused':winner>=0?'Match complete':`Player ${actor+1} · ${human?'Your move':types[seats[actor]]}`
  if(lobby){
   panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p>Right-drag to orbit. Scroll over a tile to zoom. Double-click open water or terrain to reset.</p>
@@ -262,7 +288,7 @@ panel.onclick=e=>{
  }else if(cmd==='shuffle'||cmd==='new'){
   paused=false;lobby=true;request({seats})
  }else if(cmd==='start'){
-  lobby=false;render()
+  startGame()
  }else if(cmd==='pause'){
   paused=!paused;render()
  }else if(cmd==='offer'){

@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "cannon-es": "^0.20.0",
     "playwright-core": "^1.66.1",
     "three": "^0.187.0"
   }
