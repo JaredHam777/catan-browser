@@ -183,6 +183,7 @@ async function animateRoll(label,numbers,opening=false){
 }
 async function startGame(){
  busy=true
+ updateTray()
  panel.inert=true
  let previous=-1,round=0
  for(const [seat,a,b] of state.opening||[]){
@@ -195,9 +196,22 @@ async function startGame(){
  lobby=false
  render()
 }
+const rollTray=$('rollTray')
+function rollIndex(){
+ if(!state||lobby||paused||busy||state.winner>=0||seats[state.actor])return -1
+ return state.moves.findIndex(([kind])=>kind===5)
+}
+function updateTray(){
+ rollTray.disabled=rollIndex()<0
+}
+rollTray.onclick=()=>{
+ const index=rollIndex()
+ if(index>=0)request({index})
+}
 async function request(payload){
  if(busy)return
  busy=true
+ updateTray()
  panel.inert=true
  clearTimeout(timer)
  $('notice').textContent='Thinking…'
@@ -218,7 +232,7 @@ async function request(payload){
   render()
  }catch(error){
   $('notice').textContent=error.message
- }finally{busy=false;panel.inert=false}
+ }finally{busy=false;panel.inert=false;updateTray()}
 }
 function openingResults(){
  if(!state.opening)return ''
@@ -233,6 +247,7 @@ function openingResults(){
  return `<details id="opening" ${state.setup?'open':''}><summary>Player ${state.firstSeat+1} won the opening roll</summary>${rows}</details>`
 }
 function render(){
+ updateTray()
  clearTimeout(timer)
  const {actor,players,moves,winner,roll}=state
  const human=!seats[actor]

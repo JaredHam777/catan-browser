@@ -10,6 +10,11 @@ main{background:radial-gradient(ellipse,#298c91,#115469 57%,#082835);position:re
 aside{min-height:0;display:flex;flex-direction:column;background:#0c222a;border-left:1px solid #537379}
 #controls{min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 22px}
 #rollArea{flex:none;padding:16px 22px 12px;border-bottom:1px solid #315059;background:#102c34}
+#rollTray{display:block;width:100%;padding:0;border:0;background:transparent;border-radius:4px}
+#rollTray:disabled{cursor:default}
+#rollTray:enabled{outline:2px solid #f3bb65;outline-offset:2px}
+#rollTray:enabled:is(:hover,:focus-visible){outline-color:#fff1d4;filter:brightness(1.18)}
+#rollTray:enabled::after{content:'Click to roll';display:block;background:#f3bb65;color:#172834;font-weight:700;font-size:14px}
 #dice{display:block;width:100%;max-height:23dvh;object-fit:contain;aspect-ratio:864/460}
 #diceResult{display:block;text-align:center;margin-top:6px;color:#ffda94;font-size:15px;font-weight:600}
 #notice:empty{display:none}
@@ -46,7 +51,8 @@ input{width:60px;padding:5px}
  body{grid-template-columns:1fr;grid-template-rows:min(104vw,54dvh) minmax(0,1fr)}
  aside{border-left:none;border-top:1px solid #537379}
  #rollArea{display:flex;align-items:center;gap:16px;padding:6px 16px}
- #dice{width:36%;max-height:11dvh}
+ #rollTray{width:36%;flex:none}
+ #dice{max-height:11dvh}
  #diceResult{margin:0}
  #controls{padding:12px 16px}
  footer{font-size:11px}b{font-size:19px}
@@ -64,7 +70,9 @@ header button,footer button{pointer-events:auto} #labels>*:not(button){pointer-e
 </main>
 <aside>
  <section id="rollArea" aria-label="Dice tray">
-  <canvas id="dice" aria-label="Two rolling dice"></canvas>
+  <button id="rollTray" type="button" aria-label="Roll dice from tray" disabled>
+   <canvas id="dice" aria-hidden="true"></canvas>
+  </button>
   <output id="diceResult" aria-live="polite">Ready to roll</output>
  </section>
  <div id="controls"><div id="panel">Loading the table…</div><p id="notice"></p></div>
