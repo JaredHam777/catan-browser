@@ -34,6 +34,7 @@ inline const char* serializeMatch(const tide::Match& m,const RollLog& rolls){
  field("firstSeat",m.firstSeat);
  field("die1",m.die1);field("die2",m.die2);
  field("setup",m.setup);
+ field("choose",m.choose);field("freeRoads",m.freeRoads);field("played",m.played);
  list("opening",rolls,[&](auto r){s<<'['<<r.seat<<','<<r.left<<','<<r.right<<']';});
  field("robber",m.robber);field("roll",m.roll);field("current",m.current);
  field("canAsk",!m.setup&&m.roll&&!m.forced()&&m.winner<0);
@@ -48,7 +49,7 @@ inline const char* serializeMatch(const tide::Match& m,const RollLog& rolls){
  list("players",m.players,[&](auto p){
   s<<"{\"points\":"<<p.points;
   field("road",p.route);field("army",p.knights);
-  list("stock",p.stock,number);list("dev",p.dev,number);s<<'}';
+  list("fresh",p.fresh,number);list("stock",p.stock,number);list("dev",p.dev,number);s<<'}';
  });
  list("moves",m.legal(),[&](auto a){s<<'['<<int(a.kind)<<','<<a.target<<','<<a.other<<']';});
  result=s.str()+"}";

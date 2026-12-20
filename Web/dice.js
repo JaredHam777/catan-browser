@@ -127,9 +127,9 @@ export function createDiceTable(canvas){
   renderer.render(scene,camera)
  }
  reset()
- async function roll(numbers,opening){
+ async function roll(numbers,opening,quick=false){
   const frames=trajectory(numbers)
-  const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:opening?850:1350
+  const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:quick?260:opening?850:1350
   const start=performance.now()
   await new Promise(resolve=>{
    function tick(now){

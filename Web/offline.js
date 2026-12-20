@@ -1,6 +1,6 @@
 import createGame from './engine.js'
 const engine=await createGame()
-let seats,state,worker
+let seats,state,worker,mapSeed
 const loaded=new Set()
 
 // Expand the packed training observation exactly as Training/gpu.py unpack does.
@@ -50,7 +50,8 @@ export async function play(req,progress=()=>{}){
    worker=null
    loaded.clear()
   }
-  engine._start(seats.length,crypto.getRandomValues(new Uint32Array(1))[0])
+  if(!req.keepMap||mapSeed===undefined)mapSeed=crypto.getRandomValues(new Uint32Array(1))[0]
+  engine._start(seats.length,mapSeed)
  }else if(req.offer){
   if(!req.offer.every(n=>Number.isInteger(n)&&Math.abs(n)<=19)||!engine._propose(...req.offer))
    throw Error('Check trade quantities and available resources.')

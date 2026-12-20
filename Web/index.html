@@ -97,8 +97,26 @@ header button,footer button{pointer-events:auto} #labels>*:not(button){pointer-e
 .face:hover span,.face:focus-visible span{transform:scale(1.5);position:relative;z-index:5}
 .dev .face{color:#f5c978}
 .flight{pointer-events:none;position:fixed;top:-39px;left:-26px;z-index:50;width:52px;height:78px;border-width:3px;box-shadow:0 5px 12px #0007;display:grid;align-content:end;color:white;text-align:center;font-weight:bold;font-size:11px;text-shadow:0 1px 3px #000,0 0 5px #000}
-@media(max-width:720px) and (orientation:portrait){#sound{padding:4px;font-size:10px}#rollArea{padding:5px 12px}#dice{max-height:10dvh}}
+@media(max-width:720px) and (orientation:portrait){#hint{max-width:70%}#sound{padding:4px;font-size:10px}#rollArea{padding:5px 12px}#dice{max-height:10dvh}}
 
+
+.swatches{display:flex;gap:5px}
+.swatches button{padding:0;width:18px;height:18px;border:1px solid #ffffff66;border-radius:50%}
+.swatches [aria-pressed=true]{outline:2px solid #ffdd99;outline-offset:1px}
+select[data-seat]{width:0;min-width:92px;padding:7px;font-size:14px}
+.balance{font-size:14px;color:#ffdb95}
+.speed{justify-content:space-between}
+.speed button{max-width:108px;margin-left:auto;padding:6px}
+.owner{color:#ffda85}
+.owner:after{content:'◆';font-size:10px}
+.pieces{display:flex;justify-content:space-between;gap:5px;color:#a8c6c6;font-size:11px}
+.hit.ring{width:6cqmin;height:6cqmin;background:#fff6;border-color:#ffe390}
+#cardHelp{font-size:13px;color:#ffe2aa}
+#notice{overflow-wrap:anywhere}
+
+.token.producing{background:#ffcc59;box-shadow:0 0 0 3px #fff09c,0 0 15px 6px #ffae32}
+.token.blocked{filter:grayscale(1);opacity:.55}
+#labels .supply{width:4.1cqmin;height:5.6cqmin;border:1px solid #efcc8b;border-radius:3px;box-shadow:0 2px #663b24,0 4px #cca87c,0 6px 5px #15262999;pointer-events:auto}
 </style>
 <main>
 <header><b>CATAN</b>

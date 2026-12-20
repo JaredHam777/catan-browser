@@ -35,14 +35,21 @@ export function hand(s){
    if(!n)return ''
    const name=(j?development:goods)[i]
    const index=match(s,j?7:8,i)
-   const help=j?effects[i]:''
+   const reason=!j?'':i===4?'Automatic':index>=0?'Click to play':p.fresh?.[i]===n?'Ready next turn':s.played?'Already played a card this turn':s.current!==s.actor?'Play on your own turn':i===1&&s.edges.filter(e=>e[2]===s.actor).length>=15?'No road pieces left':i===2&&!s.bank.some(Boolean)?'Bank empty':'Finish the current action first'
+   const help=j?effects[i]+' '+reason:''
    const action=index<0?'':j?'Play':'Discard'
-   return `<button class="face" data-face="${i+j*5}" title="${name} × ${n}  ${help} ${action}" aria-label="${action} ${name} × ${n}" ${index<0?'disabled':'data-cmd="'+index+'"'}><span style="${faces(i+j*5)}"><strong>${n}</strong></span>${name}</button>`
+   return `<button class="face" data-help="${help}" data-face="${i+j*5}" title="${name} × ${n}  ${help} ${action}" aria-label="${action} ${name} × ${n}" ${index<0?'disabled':'data-cmd="'+index+'"'}><span style="${faces(i+j*5)}"><strong>${n}</strong></span>${name}</button>`
   }).join('')
   return cards?`<div class="faces ${j?'dev':''}">${cards}</div>`:''
  })
- return `<div id="hand">${rows.join('')}</div>`
+ return `<div id="hand">${rows.join('')}<div id="cardHelp" aria-live="polite"></div></div>`
 }
+function cardHelp(event){
+ const help=document.getElementById('cardHelp')
+ if(help)help.textContent=event.target.closest?.('.face')?.dataset.help||''
+}
+document.addEventListener('pointerover',cardHelp)
+document.addEventListener('focusin',cardHelp)
 function build(s,ready){
  const stock=s.players[s.actor].stock
  return costs.map((cost,i)=>{
@@ -146,7 +153,7 @@ function center(el){
  if(clip&&(r.top<clip.top||r.bottom>clip.bottom))return
  return [r.x+r.width/2,r.y+r.height/2]
 }
-function drawFlight(i,amount,from,to,color,delay){
+function drawFlight(i,amount,from,to,color,delay,speed){
  const card=document.createElement('div')
  card.className='flight'
  card.style.cssText=faces(i)+';border-color:'+color
@@ -159,10 +166,10 @@ function drawFlight(i,amount,from,to,color,delay){
   key((from[0]+to[0])/2,Math.max(50,(from[1]+to[1])/2-75),1.2,4,1),
   key(to[0]*.8+from[0]*.2,to[1]*.8+from[1]*.2-30,1,6,1),
   key(...to,.5,0,0)
- ],{duration:850,delay,fill:'both',easing:'ease-in-out'})
+ ],{duration:850/speed,delay:delay/speed,fill:'both',easing:'ease-in-out'})
  anim.finished.finally(()=>card.remove())
 }
-export function feedback(before,after,point,colors){
+export function feedback(before,after,point,colors,bases,quick){
  const rolling=!before.roll&&after.roll
  const built=after.sites.find((s,i)=>s[3]!==before.sites[i][3])
  const road=after.edges.find((e,i)=>e[2]!==before.edges[i][2])
@@ -179,7 +186,7 @@ export function feedback(before,after,point,colors){
    const face=center(document.querySelector(`[data-face="${i}"]`))
    if(face)return face
   }
-  const marker=center(document.querySelector(`[data-seat-marker="${seat}"]`))
+  const marker=point(bases?.[seat])||center(document.querySelector(`[data-seat-marker="${seat}"]`))
   return marker||[bank[0]+(seat-(before.players.length-1)/2)*42,bank[1]]
  }
  const changes=[]
@@ -189,12 +196,14 @@ export function feedback(before,after,point,colors){
  }))
  if(changes.some(c=>c.diff>0)&&after.winner<0)cue('harvest')
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const speed=quick?4:1
  if(!before.setup&&before.actor===after.actor&&document.getElementById('hand')){
   after.players[before.actor].dev.forEach((n,i)=>{
    const delta=n-before.players[before.actor].dev[i]
    if(!delta)return
    const end=center(document.getElementById('hand'))||bank
-   drawFlight(5+i,delta,delta>0?hub:end,delta>0?end:hub,colors[before.actor],delta>0?340:0)
+   const deck=point([97.5,-273])||hub
+   drawFlight(5+i,delta,delta>0?deck:end,delta>0?end:deck,colors[before.actor],delta>0?340:0,speed)
   })
  }
  let order=0
@@ -203,17 +212,21 @@ export function feedback(before,after,point,colors){
   const others=changes.filter(c=>c.seat!==seat&&c.i===i&&c.diff*diff<0)
   if(others.length){
    if(diff<0)for(const other of others){
-    drawFlight(i,-diff,player,anchor(other.seat,i),colors[other.seat],order++*90)
+    drawFlight(i,-diff,player,anchor(other.seat,i),colors[other.seat],order++*90,speed)
    }
    continue
   }
-  const tiles=rolling?after.tiles.filter(([x,y,r,n],j)=>r===i&&n===after.roll&&j!==after.robber&&after.sites.some(([sx,sy,o])=>o===seat&&Math.hypot(sx-x,sy-y)<51)):[]
-  const origin=point(tiles[0]||target)||hub
+  const tiles=rolling||before.setup&&built?after.tiles.flatMap(tile=>{
+   const [x,y,r,n]=tile
+   if(r!==i||rolling&&n!==after.roll||tile===after.tiles[after.robber])return []
+   return (before.setup?[built]:after.sites).flatMap(([sx,sy,o,level])=>o===seat&&Math.hypot(sx-x,sy-y)<51?Array(level).fill(tile):[])
+  }):[]
+  const origin=point(tiles[0]||target)||point([(i-2.5)*39,-273])||hub
   const count=Math.min(4,Math.abs(diff))
   for(let j=0;j<count;j++){
    const at=tiles.length?point(tiles[j%tiles.length])||hub:origin
    const amount=j===count-1?diff-j*Math.sign(diff):Math.sign(diff)
-   drawFlight(i,amount,diff>0?at:player,diff>0?player:at,colors[seat],Math.min(10,order++)*70)
+   drawFlight(i,amount,diff>0?at:player,diff>0?player:at,colors[seat],Math.min(10,order++)*70,speed)
   }
  }
 }
