@@ -363,8 +363,20 @@ async function landscape(scene,renderer,sun){
  sun.shadow.normalBias=.105
  sun.shadow.bias=-.000055
  const textures=new T.TextureLoader()
+ const pending=[]
+ let loaded=0
+ function loadMap(url){
+  let map
+  pending.push(new Promise((resolve,reject)=>{
+   map=textures.load(url,()=>{
+    $('panel').textContent='Loading board artwork… '+(++loaded)+' / '+pending.length
+    resolve()
+   },undefined,()=>reject(new Error('Could not load '+url)))
+  }))
+  return map
+ }
  function texture(name,linear=false,repeat=false){
-  const map=textures.load('./nature/'+name+'.webp',()=>{renderer.shadowMap.needsUpdate=true})
+  const map=loadMap('./nature/'+name+'.webp')
   if(!linear)map.colorSpace=T.SRGBColorSpace
   map.flipY=repeat
   map.anisotropy=name==='waves'?4:Math.min(16,renderer.capabilities.getMaxAnisotropy())
@@ -464,7 +476,7 @@ async function landscape(scene,renderer,sun){
  const print=new T.Group()
  scene.add(print)
  print.visible=false
- const atlas=new T.TextureLoader().load('./atlas.png')
+ const atlas=loadMap('./atlas.png')
  atlas.colorSpace=T.SRGBColorSpace
  atlas.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy())
  const ink=new T.MeshBasicMaterial({map:atlas})
@@ -816,6 +828,13 @@ async function landscape(scene,renderer,sun){
   }
   detail(zoom,focus)
   for(const o of land.children)o.castShadow=o.receiveShadow=true
+ }
+ // Avoid rendering empty black texture slots during a cold Pages load.
+ try{
+  await Promise.all(pending)
+ }catch(error){
+  $('panel').textContent=error.message+'. Reload to retry.'
+  throw error
  }
  return {build,time,elevation,detail,setFlat}
 }
