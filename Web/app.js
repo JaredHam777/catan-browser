@@ -993,13 +993,20 @@ async function landscape(scene,renderer,sun){
    if(name==='grain')return
    s.uniforms.clockTime=time
    s.vertexShader=wind+s.vertexShader.replace('#include <project_vertex>',`
-    vec3 w=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
-    vec2 bend=breeze(w.xy)*position.z*${name==='grass'?'.42':'.105'};
-    transformed.xy+=transpose(mat2(instanceMatrix))*bend/length(instanceMatrix[0].xyz);
+    // Trunk and crown share a root and a bend per unit of height at both LODs.
+    ${name==='grass'?`
+     vec2 sampleXY=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xy;
+     vec2 bend=.42*breeze(sampleXY);
+    `:`
+     vec2 root=(modelMatrix*instanceMatrix[3]).xy;
+     vec2 bend=.105*breeze(root);
+    `}
+    transformed.xy+=position.z*transpose(mat2(instanceMatrix))*bend/length(instanceMatrix[0].xyz);
     #include <project_vertex>
    `)
   }
-  mat.customProgramCacheKey=()=>name==='grain'?'field':leaf?'foliage':name==='trunk'?'trunk':name
+  // Grass and spruce both use alpha-tested leaves but compile different wind code.
+  mat.customProgramCacheKey=()=>name
  }))
  // Batch the tower and rotor separately. All wheat tiles share these two meshes.
  function millGeometry(rotor){
