@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" data-wasm>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catan</title>
+<link rel="icon" href="data:,">
+<style>body{background:#082431;color:#fff1d4;font:16px system-ui;padding:2rem}</style>
+<body>
+<p role="status">Loading the latest table…</p>
+<script type="module">
+// Pages can cache this entry point. Always request the current game document
+// with a unique URL, then resolve all resources under its release directory.
+async function start(){
+ const response=await fetch('./game.html?check='+crypto.randomUUID(),{cache:'no-store'})
+ if(!response.ok)throw Error('Game document unavailable: '+response.status)
+ const page=new DOMParser().parseFromString(await response.text(),'text/html')
+ const base=page.querySelector('base')?.getAttribute('href')
+ if(!base || !/^\.\/build-[a-f0-9]{40}-\d+-\d+\/$/.test(base))throw Error('Missing release path')
+ const entry=page.querySelector('script[type="module"]')
+ const src=entry.getAttribute('src')
+ entry.remove()
+ document.head.replaceChildren(...page.head.childNodes)
+ document.body.replaceChildren(...page.body.childNodes)
+ await import(new URL(src,document.baseURI).href)
+}
+for(let attempt=0;attempt<3;attempt++){
+ try{
+  await start()
+  break
+ }catch(error){
+  console.error(error)
+  if(attempt<2){
+   // A deployment may have replaced the directory between the two requests.
+   await new Promise(resolve=>setTimeout(resolve,1200))
+   continue
+  }
+  const message=document.createElement('p')
+  message.textContent='Could not load the latest table. Check your connection and try again.'
+  const retry=document.createElement('button')
+  retry.textContent='Try again'
+  retry.onclick=()=>location.reload()
+  document.body.replaceChildren(message,retry)
+ }
+}
+</script>
