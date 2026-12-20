@@ -63,7 +63,10 @@ function followMove(previous,next){
 }
 function update(){
  if(!flat)world.detail(zoom,focus)
- const distance=695/Math.min(1,camera.aspect/1.125)/zoom
+ const reserve=$('hand').hidden?0:$('hand').offsetHeight+14
+ const height=board.clientHeight,width=board.clientWidth
+ const free=Math.max(1,height-reserve)
+ const distance=695*Math.max(height/free,1.125/camera.aspect)/zoom
  camera.position.set(Math.sin(yaw)*Math.sin(tilt),-Math.cos(yaw)*Math.sin(tilt),Math.cos(tilt)).multiplyScalar(distance).add(focus)
  if(!flat&&zoom>3){
   const lift=T.MathUtils.smoothstep(zoom,3,11)*(world.elevation(focus.x,focus.y)+2)
@@ -76,6 +79,7 @@ function update(){
   camera.position.multiplyScalar(1-.27*k).add(aim)
   camera.lookAt(aim)
  }
+ camera.setViewOffset(width,height,0,reserve/2,width,height)
  camera.near=Math.max(.45,(camera.position.z-55)*.1)
  camera.updateProjectionMatrix()
  camera.updateMatrixWorld()
@@ -290,7 +294,7 @@ async function request(payload){
   }
   if(!payload.seats){
    followMove(state,data)
-   try{feedback(state,data,screenPoint,colors,drawPieces.bases,fast&&seats[state.actor])}
+   try{await feedback(state,data,screenPoint,drawPieces.bases,fast&&seats[state.actor])}
    catch(error){console.error(error)}
   }
   resetTurn()
@@ -331,6 +335,10 @@ function render(){
  const {actor,players,moves,winner,roll}=state
  const human=!seats[actor]
  const live=!lobby&&!paused&&winner<0
+ const local=seats.indexOf(0)
+ const viewer=human?actor:local===seats.lastIndexOf(0)?local:-1
+ hand(state,live?viewer:-1,request)
+ update()
  draw(live&&human)
  $('round').textContent=lobby?'Local table':`Round ${state.round}`
  $('hint').textContent=lobby?'Choose your seats':paused?'Paused':winner>=0?'Match complete':`Player ${actor+1} · ${human?'Your move':types[seats[actor]]}`
@@ -364,7 +372,6 @@ function render(){
    if([0,1,9].includes(forced))html+='<p>Choose a highlighted spot on the island.</p>'
    if([8,10,11].includes(forced))html+='<div class="row">'+moves.map(([k,x],i)=>btn(k===10?'Player '+(x+1):resources[x],i)).join('')+'</div>'
   }
-  html+=hand(state)
   if(regular){
    html+=menu(state)
    html+=`<div class="pieces">Left · ${remaining(state,actor).map((n,i)=>n+' '+['settlements','roads','cities'][i]).join(' · ')}</div>`

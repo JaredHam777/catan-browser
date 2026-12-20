@@ -87,16 +87,28 @@ header button,footer button{pointer-events:auto} #labels>*:not(button){pointer-e
 .terms strong{text-align:center;color:#f3bb65}
 .terms div{display:flex;justify-content:space-between;align-items:center;font-variant-numeric:tabular-nums}
 .terms button{font-size:18px;line-height:1;padding:6px 0;width:30%;border-radius:5px}
-.faces{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:6px}
-.face,#panel .face:disabled,.emptyCard{font-size:11px;color:#ffe7bd;line-height:1.2;padding:0;border:0;background:transparent;text-align:center}
-.emptyCard{border:1px dashed #436068;background:#102b34;color:#96b3b3;border-radius:6px;display:grid;place-content:center}
-.face span,.flight{background-image:url(./hand.png);background-size:500% 200%;border:1px solid #aac1ad;border-radius:6px}
-.face span{display:flex;align-items:end;justify-content:end;margin:0 auto 3px;width:100%;aspect-ratio:2/3;max-width:48px}
-.face strong{background:#102329ee;padding:2px 5px;border-radius:5px;font-size:15px;color:white}
-.face:enabled span{outline:2px solid #f3bb65}
-.face:hover span,.face:focus-visible span{transform:scale(1.5);position:relative;z-index:5}
-.dev .face{color:#f5c978}
-.flight{pointer-events:none;position:fixed;top:-39px;left:-26px;z-index:50;width:52px;height:78px;border-width:3px;box-shadow:0 5px 12px #0007;display:grid;align-content:end;color:white;text-align:center;font-weight:bold;font-size:11px;text-shadow:0 1px 3px #000,0 0 5px #000}
+#hand{position:absolute;z-index:5;bottom:12px;right:2%;width:96%;height:clamp(68px,16cqmin,136px);pointer-events:none}
+main{container-type:size}
+.playingCard,.playingCard:hover{
+ position:absolute;bottom:0;width:auto;height:100%;aspect-ratio:2/3;padding:0;
+ border:2px solid #f5dfab;border-radius:7%;background-image:url(./hand.png);background-size:500% 200%;
+ box-shadow:0 2px 0 #ab834c,0 4px 0 #573815,-3px 5px 10px #00182099;
+ color:#fff2cf;pointer-events:auto;transform-origin:center;cursor:default;
+ transition:translate .16s,scale .16s;touch-action:manipulation
+}
+.playingCard span{position:absolute;bottom:4%;left:3%;width:94%;border-radius:3px;background:#261710e6;padding:3% 0;font:600 clamp(8px,1.35cqmin,12px)/1.1 Georgia}
+.playingCard[aria-disabled=false]{cursor:pointer;outline:2px solid #ffcd64;outline-offset:2px}
+.playingCard:not([data-count=""])::after{content:attr(data-count);position:absolute;top:4%;left:5%;border-radius:50%;min-width:1.6em;background:#122833;color:#fff2c4;font:bold 12px/1.6 system-ui;box-shadow:0 0 0 1px #ffe5a5}
+#hand .playingCard:hover::before{content:'';position:absolute;inset:0 0 -22%}
+#hand:not([inert]) .playingCard:is(:hover,:focus-visible){z-index:200!important;translate:0 -23%;scale:1.28;outline:2px solid #ffde93}
+.playingCard.moving{z-index:300!important;transition:none}
+.playingCard.passing{position:fixed;z-index:10;left:-26px;top:-39px;width:52px;height:78px;pointer-events:none}
+#cardHelp{position:absolute;bottom:calc(16% + 90px);right:2%;max-width:min(92%,355px);background:#10242ef5;padding:9px 13px;border:1px solid #d7b578;border-radius:7px;pointer-events:none;z-index:6}
+#cardHelp:empty{display:none}
+main:has(#hand:not([hidden])) footer{bottom:calc(clamp(68px,16cqmin,136px) + 14px);left:2%;font-weight:600}
+main:has(#hand:not([hidden])) footer span:last-child{display:none}
+@media(prefers-reduced-motion:reduce){.playingCard{transition:none}}
+
 @media(max-width:720px) and (orientation:portrait){#hint{max-width:70%}#sound{padding:4px;font-size:10px}#rollArea{padding:5px 12px}#dice{max-height:10dvh}}
 
 
@@ -127,6 +139,7 @@ select[data-seat]{width:0;min-width:92px;padding:7px;font-size:14px}
  <button id="sound" type="button">Sound on</button>
  <small id="round">Local table</small></header>
 <div id="board"><canvas></canvas><div id="labels"></div></div>
+<div id="hand" role="group" hidden></div><div id="cardHelp" aria-live="polite"></div>
 <footer><span id="hint">Choose your seats</span><span>10 points to win</span></footer>
 </main>
 <aside>

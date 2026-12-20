@@ -27,29 +27,163 @@ export function menuAction(cmd,send){
  }
  return true
 }
-export function hand(s){
- const p=s.players[s.actor]
- const rows=[p.stock,p.dev].map((counts,j)=>{
-  const cards=counts.map((n,i)=>{
-   if(!n&&!j)return `<span class="emptyCard" data-face="${i}">${goods[i]}<br>0</span>`
-   if(!n)return ''
-   const name=(j?development:goods)[i]
-   const index=match(s,j?7:8,i)
-   const reason=!j?'':i===4?'Automatic':index>=0?'Click to play':p.fresh?.[i]===n?'Ready next turn':s.played?'Already played a card this turn':s.current!==s.actor?'Play on your own turn':i===1&&s.edges.filter(e=>e[2]===s.actor).length>=15?'No road pieces left':i===2&&!s.bank.some(Boolean)?'Bank empty':'Finish the current action first'
-   const help=j?effects[i]+' '+reason:''
-   const action=index<0?'':j?'Play':'Discard'
-   return `<button class="face" data-help="${help}" data-face="${i+j*5}" title="${name} × ${n}  ${help} ${action}" aria-label="${action} ${name} × ${n}" ${index<0?'disabled':'data-cmd="'+index+'"'}><span style="${faces(i+j*5)}"><strong>${n}</strong></span>${name}</button>`
-  }).join('')
-  return cards?`<div class="faces ${j?'dev':''}">${cards}</div>`:''
+// A card keeps its DOM node across moves, including the flight into or out of the hand.
+const rack=document.getElementById('hand')
+const help=document.getElementById('cardHelp')
+const names=[...goods,...development]
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+let owner=-1,held=[],chosen
+function cardNode(i){
+ const el=document.createElement('button')
+ el.type='button'
+ el.className='playingCard'
+ el.dataset.face=i
+ el.dataset.count=''
+ el.style.cssText=faces(i)
+ const title=document.createElement('span')
+ title.textContent=names[i]
+ el.append(title)
+ return el
+}
+function counts(s,seat){
+ const p=s.players[seat]
+ return [...p.stock,...p.dev]
+}
+function showInfo(e){
+ const el=e.target.closest('.playingCard')
+ help.textContent=el?.dataset.help||''
+}
+rack.addEventListener('pointerover',showInfo)
+rack.addEventListener('focusin',showInfo)
+for(const type of ['pointerleave','focusout'])rack.addEventListener(type,()=>help.textContent='')
+
+// Reserve a full face per group before spacing the duplicate copies.
+function layout(){
+ if(!held.length)return
+ const w=held[0].offsetWidth
+ const groups=new Set(held.map(el=>el.dataset.face)).size
+ const extra=held.length-groups
+ const room=Math.max(0,rack.clientWidth-w)
+ const gap=Math.min(w+9,room/Math.max(1,groups-1+extra*.17))
+ const step=Math.min(.26*w,(room-gap*(groups-1))/Math.max(1,extra))
+ let x=0
+ for(let j=held.length-1;j>=0;j--){
+  const el=held[j]
+  if(j<held.length-1)x+=el.dataset.face===held[j+1].dataset.face?step:gap
+  el.style.right=Math.max(0,x)+'px'
+  el.style.zIndex=j+1
+ }
+}
+new ResizeObserver(layout).observe(rack)
+function describe(s){
+ const total=counts(s,owner)
+ const seen=Array(10).fill(0)
+ for(const el of held){
+  const i=Number(el.dataset.face),n=++seen[i],dev=i>=5
+  const fresh=dev&&n<=Number(s.players[owner].fresh?.[i-5]||0)
+  const index=owner!==s.actor||fresh?-1:match(s,dev?7:8,i%5)
+  const reason=i===9?'Automatic':fresh?'Ready next turn':index>=0?(dev?'Play':'Discard'):!dev?'':s.current!==owner?'Play on your turn':s.played?'Already played a card this turn':i===6&&s.edges.filter(e=>e[2]===owner).length>=15?'No roads left':i===7&&!s.bank.some(Boolean)?'Bank empty':'Finish the current action first'
+  el.dataset.help=[names[i]+' · '+n+' of '+total[i],dev?effects[i-5]:'',reason].filter(Boolean).join(' — ')
+  el.setAttribute('aria-label',el.dataset.help)
+  el.setAttribute('aria-disabled',String(index<0))
+  el.dataset.index=index
+  el.dataset.count=n===total[i]&&n>1?n:''
+ }
+ rack.setAttribute('aria-label',`Player ${owner+1} hand, ${held.length} cards`)
+}
+export function hand(s,seat,send){
+ if(owner!==seat){
+  owner=seat
+  rack.replaceChildren()
+  held=[]
+  help.textContent=''
+  if(seat>=0)counts(s,seat).forEach((n,i)=>{
+   for(let j=0;j<n;j++)held.push(cardNode(i))
+  })
+  rack.append(...held)
+ }
+ rack.hidden=seat<0
+ if(seat<0)return
+ describe(s)
+ layout()
+ rack.onclick=e=>{
+  const el=e.target.closest('.playingCard')
+  if(!el||Number(el.dataset.index)<0)return
+  chosen=el
+  send({index:Number(el.dataset.index)})
+ }
+}
+function center(el){
+ const r=el.getBoundingClientRect()
+ return [r.x+r.width/2,r.y+r.height/2]
+}
+function animate(el,frames,duration,delay){
+ const motion=el.animate(frames,{duration,delay,easing:'cubic-bezier(.25,.65,.3,1)',fill:'both'})
+ return motion.finished.catch(()=>{}).then(()=>motion.cancel())
+}
+function flight(el,at,enter,delay,speed){
+ const [x,y]=center(el)
+ const dx=at[0]-x,dy=at[1]-y
+ const pose=(a,b,scale,angle,opacity=1)=>({transform:`translate(${a}px,${b}px) rotate(${angle}deg) scale(${scale})`,opacity})
+ const frames=[pose(0,0,1,0),pose(dx*.24,dy*.24-48,1.1,-7),pose(dx*.65,dy*.65-66,.93,6),pose(dx,dy,.44,0,0)]
+ el.classList.add('moving')
+ return animate(el,enter?frames.reverse():frames,680/speed,delay/speed).finally(()=>{
+  if(!enter)el.remove()
+  el.classList.remove('moving')
  })
- return `<div id="hand">${rows.join('')}<div id="cardHelp" aria-live="polite"></div></div>`
 }
-function cardHelp(event){
- const help=document.getElementById('cardHelp')
- if(help)help.textContent=event.target.closest?.('.face')?.dataset.help||''
+async function transfer(s,paths,speed){
+ const old=new Map(held.map(el=>[el,el.offsetLeft]))
+ const left=[],added=[],next=[]
+ const previous=held
+ if(owner>=0)counts(s,owner).forEach((n,i)=>{
+  const group=previous.filter(el=>Number(el.dataset.face)===i)
+  while(group.length>n){
+   const at=group.includes(chosen)?group.indexOf(chosen):group.length-1
+   left.push(group.splice(at,1)[0])
+  }
+  while(group.length<n){
+   const el=cardNode(i)
+   rack.append(el)
+   added.push(el)
+   if(i>=5)group.unshift(el)
+   else group.push(el)
+  }
+  next.push(...group)
+ })
+ chosen=null
+ held=next
+ layout()
+ const jobs=[]
+ if(!reduced.matches){
+  for(const el of held){
+   if(!old.has(el))continue
+   const shift=old.get(el)-el.offsetLeft
+   if(shift)jobs.push(animate(el,[{transform:`translateX(${shift}px)`},{transform:'none'}],430/speed,(left.length?120:50)/speed))
+  }
+  let order=0
+  for(const el of [...left,...added]){
+   const i=Number(el.dataset.face),enter=added.includes(el)
+   const path=paths.find(p=>p.i===i&&(enter?p.to:p.from)===owner)
+   if(!path)continue
+   paths.splice(paths.indexOf(path),1)
+   jobs.push(flight(el,enter?path.start:path.end,enter,Math.min(order++,7)*55,speed))
+  }
+  // Transfers between other players keep using the tabletop trays.
+  paths.forEach(({i,start,end},j)=>{
+   const el=cardNode(i)
+   el.classList.add('passing')
+   el.tabIndex=-1
+   document.body.append(el)
+   const key=(pos,k,opacity)=>({transform:`translate(${pos[0]}px,${pos[1]}px) scale(${k})`,opacity})
+   const mid=[(start[0]+end[0])/2,(start[1]+end[1])/2-55]
+   jobs.push(animate(el,[key(start,.45,0),key(mid,1,1),key(end,.6,0)],680/speed,Math.min(j,7)*60/speed).finally(()=>el.remove()))
+  })
+ }
+ await Promise.all(jobs)
+ left.forEach(el=>el.remove())
 }
-document.addEventListener('pointerover',cardHelp)
-document.addEventListener('focusin',cardHelp)
+
 function build(s,ready){
  const stock=s.players[s.actor].stock
  return costs.map((cost,i)=>{
@@ -146,30 +280,7 @@ mute.onclick=()=>{
  cue('click')
 }
 
-function center(el){
- if(!el)return
- const r=el.getBoundingClientRect()
- const clip=el.closest('#controls')?.getBoundingClientRect()
- if(clip&&(r.top<clip.top||r.bottom>clip.bottom))return
- return [r.x+r.width/2,r.y+r.height/2]
-}
-function drawFlight(i,amount,from,to,color,delay,speed){
- const card=document.createElement('div')
- card.className='flight'
- card.style.cssText=faces(i)+';border-color:'+color
- card.textContent=(amount>0?'+':'−')+Math.abs(amount)+' '+(goods[i]||development[i-5])
- document.body.append(card)
- const key=(x,y,scale,angle,opacity)=>({transform:`translate(${x}px,${y}px) rotate(${angle}deg) scale(${scale})`,opacity})
- const anim=card.animate([
-  key(...from,.55,-12,0),
-  key(from[0]*.8+to[0]*.2,from[1]*.8+to[1]*.2-30,1,-6,1),
-  key((from[0]+to[0])/2,Math.max(50,(from[1]+to[1])/2-75),1.2,4,1),
-  key(to[0]*.8+from[0]*.2,to[1]*.8+from[1]*.2-30,1,6,1),
-  key(...to,.5,0,0)
- ],{duration:850/speed,delay:delay/speed,fill:'both',easing:'ease-in-out'})
- anim.finished.finally(()=>card.remove())
-}
-export function feedback(before,after,point,colors,bases,quick){
+export async function feedback(before,after,point,bases,quick){
  const rolling=!before.roll&&after.roll
  const built=after.sites.find((s,i)=>s[3]!==before.sites[i][3])
  const road=after.edges.find((e,i)=>e[2]!==before.edges[i][2])
@@ -180,53 +291,41 @@ export function feedback(before,after,point,colors,bases,quick){
  else if(before.current!==after.current)cue('turn')
  else if(!rolling)cue('deal')
  const hub=center(document.getElementById('board'))
- const bank=center(document.getElementById('dice'))
- const anchor=(seat,i)=>{
-  if(seat===before.actor){
-   const face=center(document.querySelector(`[data-face="${i}"]`))
-   if(face)return face
-  }
-  const marker=point(bases?.[seat])||center(document.querySelector(`[data-seat-marker="${seat}"]`))
-  return marker||[bank[0]+(seat-(before.players.length-1)/2)*42,bank[1]]
- }
- const changes=[]
- after.players.forEach((p,seat)=>p.stock.forEach((n,i)=>{
-  const diff=n-before.players[seat].stock[i]
-  if(diff)changes.push({seat,i,diff})
- }))
- if(changes.some(c=>c.diff>0)&&after.winner<0)cue('harvest')
- if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
- const speed=quick?4:1
- if(!before.setup&&before.actor===after.actor&&document.getElementById('hand')){
-  after.players[before.actor].dev.forEach((n,i)=>{
-   const delta=n-before.players[before.actor].dev[i]
-   if(!delta)return
-   const end=center(document.getElementById('hand'))||bank
+ const tray=seat=>point(bases?.[seat])||hub
+ const paths=[]
+ if(owner>=0){
+  after.players[owner].dev.forEach((n,j)=>{
+   const delta=n-before.players[owner].dev[j]
    const deck=point([97.5,-273])||hub
-   drawFlight(5+i,delta,delta>0?deck:end,delta>0?end:deck,colors[before.actor],delta>0?340:0,speed)
+   if(delta)paths.push({i:j+5,from:delta<0?owner:-1,to:delta>0?owner:-1,start:deck,end:deck})
   })
  }
- let order=0
- for(const {seat,i,diff} of changes){
-  const player=anchor(seat,i)
-  const others=changes.filter(c=>c.seat!==seat&&c.i===i&&c.diff*diff<0)
-  if(others.length){
-   if(diff<0)for(const other of others){
-    drawFlight(i,-diff,player,anchor(other.seat,i),colors[other.seat],order++*90,speed)
-   }
-   continue
-  }
-  const tiles=rolling||before.setup&&built?after.tiles.flatMap(tile=>{
-   const [x,y,r,n]=tile
-   if(r!==i||rolling&&n!==after.roll||tile===after.tiles[after.robber])return []
-   return (before.setup?[built]:after.sites).flatMap(([sx,sy,o,level])=>o===seat&&Math.hypot(sx-x,sy-y)<51?Array(level).fill(tile):[])
-  }):[]
-  const origin=point(tiles[0]||target)||point([(i-2.5)*39,-273])||hub
-  const count=Math.min(4,Math.abs(diff))
-  for(let j=0;j<count;j++){
-   const at=tiles.length?point(tiles[j%tiles.length])||hub:origin
-   const amount=j===count-1?diff-j*Math.sign(diff):Math.sign(diff)
-   drawFlight(i,amount,diff>0?at:player,diff>0?player:at,colors[seat],Math.min(10,order++)*70,speed)
+ // Pair each unit transferred between seats once, then route the rest to the bank or board.
+ for(let i=0;i<5;i++){
+  const give=[],take=[]
+  after.players.forEach((p,seat)=>{
+   const diff=p.stock[i]-before.players[seat].stock[i]
+   for(let n=0;n<Math.abs(diff);n++)(diff<0?give:take).push(seat)
+  })
+  const production=after.players.map((_,seat)=>{
+   if(!(rolling||before.setup&&built))return []
+   return after.tiles.flatMap((tile,j)=>{
+    const [x,y,r,n]=tile
+    if(r!==i||rolling&&n!==after.roll||j===after.robber)return []
+    return (before.setup?[built]:after.sites).flatMap(([sx,sy,o,level])=>o===seat&&Math.hypot(sx-x,sy-y)<51?Array(level).fill(tile):[])
+   })
+  })
+  const bank=point([(i-2.5)*39,-273])||hub
+  while(give.length||take.length){
+   const from=give.shift()??-1,to=take.shift()??-1
+   const start=from>=0?tray(from):point(production[to]?.shift())||bank
+   const end=to>=0?tray(to):point(target)||bank
+   paths.push({i,from,to,start,end})
   }
  }
+ if(paths.some(p=>p.to>=0&&p.i<5)&&after.winner<0)cue('harvest')
+ rack.inert=true
+ help.textContent=''
+ try{await transfer(after,paths,quick?3:1)}
+ finally{rack.inert=false}
 }
