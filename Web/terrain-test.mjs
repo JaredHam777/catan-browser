@@ -97,9 +97,11 @@ try{
    window.taps=0
    document.querySelector('#board').append(hit)
   })
-  await page.touchscreen.tap(100,150)
-  await touch('Start',[100,150])
-  await touch('Move',[180,175])
+  const hit=await page.locator('.hit').boundingBox()
+  const x=hit.x+hit.width/2,y=hit.y+hit.height/2
+  await page.touchscreen.tap(x,y)
+  await touch('Start',[x,y])
+  await touch('Move',[x+80,y+25])
   await touch('End')
   assert.equal(await page.evaluate(()=>window.taps),1)
   const turned=await anchors()
