@@ -1,7 +1,7 @@
 import * as T from './three.module.js'
 const $ = id=>document.getElementById(id)
 import {createDiceTable} from './dice.js'
-const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),alpha:true,antialias:true})
+const renderer=new T.WebGLRenderer({canvas:document.querySelector('#board canvas'),alpha:true,antialias:true})
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(43,1,.5,5000)
 camera.up.set(0,0,1)
 const sun=new T.DirectionalLight(0xffeed4,2)
@@ -9,8 +9,7 @@ sun.position.set(-300,300,500)
 scene.add(sun,new T.AmbientLight(0xffffff,1.6))
 const group=new T.Group()
 scene.add(group)
-const diceTable=createDiceTable(scene)
-let rollView=0
+const diceTable=createDiceTable($('dice'))
 const atlas=await new T.TextureLoader().loadAsync('./atlas.png')
 atlas.colorSpace=T.SRGBColorSpace
 const colors=['#f65d43','#53afff','#ffca3e','#e9e8dc']
@@ -34,21 +33,9 @@ function project(e){
  e.style.top=(1-v.y)*50+'%'
 }
 function update(){
- const distance=795/Math.min(1,camera.aspect)/zoom
+ const distance=695/Math.min(1,camera.aspect)/zoom
  camera.position.set(Math.sin(yaw)*Math.sin(tilt),-Math.cos(yaw)*Math.sin(tilt),Math.cos(tilt)).multiplyScalar(distance).add(focus)
  camera.lookAt(focus)
- // Fit the board and rolling area together at the home zoom.
- const home=1-T.MathUtils.smoothstep(zoom,1,2)
- camera.position.x-=32*home
- camera.position.y-=22*home
- if(rollView){
-  const distance=420/Math.min(1,camera.aspect)
-  const close=camera.clone()
-  close.position.set(0,-.38,.925).multiplyScalar(distance).add(diceTable.center)
-  close.lookAt(diceTable.center)
-  camera.position.lerp(close.position,rollView)
-  camera.quaternion.slerp(close.quaternion,rollView)
- }
  camera.updateMatrixWorld()
  for(const e of $('labels').children)project(e)
 }
@@ -183,38 +170,15 @@ function hand(p){
  }).join('')
  return faces?`<div class="row">${faces}</div>${goods(p.stock)}<br>${goods(p.dev,cards)}`:'<p>No cards yet</p>'
 }
-async function frameDice(target){
- if(rollView===target)return
- const from=rollView,start=performance.now()
- const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
- await new Promise(resolve=>{
-  function tick(now){
-   const t=reduced?1:T.MathUtils.smoothstep(now-start,0,400)
-   rollView=T.MathUtils.lerp(from,target,t)
-   update()
-   if(t<1)requestAnimationFrame(tick)
-   else resolve()
-  }
-  requestAnimationFrame(tick)
- })
-}
 async function animateRoll(label,numbers,opening=false){
- const status=$('round')
+ const status=$('diceResult')
  status.textContent=label
  try{
-  // Only reframe when the tray would be clipped or seen edge-on.
-  const outside=[-72,72].some(x=>[-39,39].some(y=>{
-   const v=diceTable.center.clone().add(new T.Vector3(x,y,0)).project(camera)
-   return Math.abs(v.x)>.97||Math.abs(v.y)>.92||Math.abs(v.z)>1
-  }))
-  if(outside||tilt>1)await frameDice(1)
   await diceTable.roll(numbers,opening)
   status.textContent=label+' · '+numbers.join(' + ')+' = '+(numbers[0]+numbers[1])
   await new Promise(resolve=>setTimeout(resolve,opening?550:850))
  }catch(error){
   console.error(error)
- }finally{
-  if(!opening)await frameDice(0)
  }
 }
 async function startGame(){
@@ -226,7 +190,6 @@ async function startGame(){
   previous=seat
   await animateRoll((round?'Tie-break':'Opening roll')+' · P'+(seat+1),[a,b],true)
  }
- await frameDice(0)
  busy=false
  panel.inert=false
  lobby=false
@@ -246,7 +209,10 @@ async function request(payload){
    $('notice').textContent=''
    await animateRoll('Player '+(state.actor+1),[data.die1,data.die2])
   }
-  if(payload.seats)diceTable.reset()
+  if(payload.seats){
+   diceTable.reset()
+   $('diceResult').textContent='Ready to roll'
+  }
   state=data
   $('notice').textContent=''
   render()
@@ -272,7 +238,7 @@ function render(){
  const human=!seats[actor]
  const live=!lobby&&!paused&&winner<0
  draw(live&&human)
- $('round').textContent=lobby?'Local table':`Round ${state.round}  ·  Dice ${roll&&state.die1?state.die1+' + '+state.die2+' = '+roll:roll||'–'}`
+ $('round').textContent=lobby?'Local table':`Round ${state.round}`
  $('hint').textContent=lobby?'Choose your seats':paused?'Paused':winner>=0?'Match complete':`Player ${actor+1} · ${human?'Your move':types[seats[actor]]}`
  if(lobby){
   panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p>Right-drag to orbit. Scroll over a tile to zoom. Double-click open water or terrain to reset.</p>

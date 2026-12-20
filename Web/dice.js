@@ -80,11 +80,18 @@ function material(n,red){
  return new T.MeshStandardMaterial({map})
 }
 
-export function createDiceTable(scene){
+export function createDiceTable(canvas){
+ const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
+ renderer.setSize(864,460,false)
+ const scene=new T.Scene()
+ const camera=new T.OrthographicCamera(-4.32,4.32,2.3,-2.3,.1,40)
+ camera.position.set(0,-1.6,18)
+ camera.lookAt(0,0,.4)
+ const light=new T.DirectionalLight(0xfff5de,2.15)
+ light.position.set(-3,4,9)
+ scene.add(light,new T.AmbientLight(0xffffff,1.55))
  const tray=new T.Group()
  tray.name='Rolling table'
- tray.position.set(-214,-218,6)
- tray.scale.setScalar(16)
  scene.add(tray)
  const box=new T.BoxGeometry()
  function plank(x,y,z,w,d,h,color){
@@ -117,6 +124,7 @@ export function createDiceTable(scene){
  }
  function reset(){
   dice.forEach((d,i)=>pose(d,new T.Vector3(i?1:-1,0,.5),new T.Quaternion()))
+  renderer.render(scene,camera)
  }
  reset()
  async function roll(numbers,opening){
@@ -128,11 +136,12 @@ export function createDiceTable(scene){
     const t=duration?T.MathUtils.clamp((now-start)/duration,0,1):1
     const frame=frames[Math.round(t*(frames.length-1))]
     dice.forEach((d,i)=>pose(d,frame[i].p,frame[i].q))
+    renderer.render(scene,camera)
     if(t<1)requestAnimationFrame(tick)
     else resolve()
    }
    requestAnimationFrame(tick)
   })
  }
- return {center:tray.position,roll,reset}
+ return {roll,reset}
 }

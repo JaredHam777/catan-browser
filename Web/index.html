@@ -5,10 +5,15 @@
 <link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#082431;color:#fff1d4;font:15px/1.5 system-ui;display:grid;grid-template-columns:1fr 355px;min-height:100dvh}
-main{background:radial-gradient(ellipse,#298c91,#115469 57%,#082835);position:relative;height:100dvh;position:sticky;top:0;overflow:hidden}
-aside{padding:28px;background:#0c222a;border-left:1px solid #537379}
-header,footer{position:absolute;left:4%;right:4%;display:flex;justify-content:space-between;align-items:center}
+body{margin:0;background:#082431;color:#fff1d4;font:15px/1.5 system-ui;display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,28vw,355px);height:100dvh;overflow:hidden}
+main{background:radial-gradient(ellipse,#298c91,#115469 57%,#082835);position:relative;min-height:0;overflow:hidden}
+aside{min-height:0;display:flex;flex-direction:column;background:#0c222a;border-left:1px solid #537379}
+#controls{min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 22px}
+#rollArea{flex:none;padding:16px 22px 12px;border-bottom:1px solid #315059;background:#102c34}
+#dice{display:block;width:100%;max-height:23dvh;object-fit:contain;aspect-ratio:864/460}
+#diceResult{display:block;text-align:center;margin-top:6px;color:#ffda94;font-size:15px;font-weight:600}
+#notice:empty{display:none}
+header,footer{text-shadow:0 1px 4px #001b28,0 0 10px #001b28;z-index:2;pointer-events:none;position:absolute;left:4%;right:4%;display:flex;justify-content:space-between;align-items:center}
 header{top:2%}footer{bottom:2%;font-size:13px}
 b,h1,h2{font-family:Georgia,serif}
 b{letter-spacing:.16em;font-size:25px}
@@ -26,24 +31,43 @@ button.primary{background:#f3bb65;color:#172834;font-weight:700}
 .card span{background:#082431;padding:1px 5px;border-radius:5px;font-weight:bold}
 hr{border:0;border-top:1px solid #315059;margin:19px 0}
 i{display:inline-block;width:13px;height:13px;border-radius:50%;margin-right:4px}
-#board{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(100%,88dvh);aspect-ratio:1;container-type:inline-size}
-canvas,#labels{position:absolute;width:100%;height:100%}
+#board{position:absolute;inset:0;overflow:hidden;container-type:size}
+#board canvas,#labels{position:absolute;width:100%;height:100%}
 #labels>*{position:absolute;transform:translate(-50%,-50%);white-space:nowrap}
-.token{border-radius:50%;width:4.9cqw;height:4.9cqw;text-align:center;background:#ffebbc;color:#362218;box-shadow:0 2px 3px #30180999;font:bold 3.1cqw/4cqw Georgia}
-.token:after{content:attr(data-pips);display:block;font:1.6cqw/0 system-ui}
-.port{background:#082431db;color:#ffe0a2;font:bold 1.66cqw system-ui;border-radius:5px;padding:.4cqw}
-.hit{padding:0;width:3.3cqw;height:3.3cqw;background:#fff7cc;border:.38cqw solid #382510;box-shadow:0 0 0 .22cqw #ffca67;border-radius:50%}
+.token{border-radius:50%;width:4.9cqmin;height:4.9cqmin;text-align:center;background:#ffebbc;color:#362218;box-shadow:0 2px 3px #30180999;font:bold 3.1cqmin/4cqmin Georgia}
+.token:after{content:attr(data-pips);display:block;font:1.6cqmin/0 system-ui}
+.port{background:#082431db;color:#ffe0a2;font:bold 1.66cqmin system-ui;border-radius:5px;padding:.4cqmin}
+.hit{padding:0;width:3.3cqmin;height:3.3cqmin;background:#fff7cc;border:.38cqmin solid #382510;box-shadow:0 0 0 .22cqmin #ffca67;border-radius:50%}
 .hit:hover{background:#ffac25;scale:1.12}
 #notice{color:#ffb395}
 details{margin:12px 0}summary{cursor:pointer}
 input{width:60px;padding:5px}
-@media(max-width:800px){body{display:block}main{position:relative;height:min(116vw,95dvh)}aside{padding:20px}footer{font-size:11px}b{font-size:19px}}
-</style>
+@media(max-width:720px) and (orientation:portrait){
+ body{grid-template-columns:1fr;grid-template-rows:min(104vw,54dvh) minmax(0,1fr)}
+ aside{border-left:none;border-top:1px solid #537379}
+ #rollArea{display:flex;align-items:center;gap:16px;padding:6px 16px}
+ #dice{width:36%;max-height:11dvh}
+ #diceResult{margin:0}
+ #controls{padding:12px 16px}
+ footer{font-size:11px}b{font-size:19px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ body{grid-template-columns:minmax(0,1fr) 260px}
+ #rollArea{padding:6px 12px}#controls{padding:10px 14px}
+ #diceResult{margin-top:0;font-size:13px}
+}
+header button,footer button{pointer-events:auto} #labels>*:not(button){pointer-events:none} #labels .hit{z-index:2} </style>
 <main>
 <header><b>CATAN</b><small id="round">Local table</small></header>
 <div id="board"><canvas></canvas><div id="labels"></div></div>
 <footer><span id="hint">Choose your seats</span><span>10 points to win</span></footer>
 </main>
-<aside><div id="panel">Loading the table…</div><p id="notice"></p></aside>
+<aside>
+ <section id="rollArea" aria-label="Dice tray">
+  <canvas id="dice" aria-label="Two rolling dice"></canvas>
+  <output id="diceResult" aria-live="polite">Ready to roll</output>
+ </section>
+ <div id="controls"><div id="panel">Loading the table…</div><p id="notice"></p></div>
+</aside>
 <script type="module" src="./app.js"></script>
 
