@@ -1,17 +1,15 @@
 import * as T from './three.module.js'
 const $ = id=>document.getElementById(id)
 import {createDiceTable} from './dice.js'
-const renderer=new T.WebGLRenderer({canvas:document.querySelector('#board canvas'),alpha:true,antialias:true})
+const renderer=new T.WebGLRenderer({canvas:document.querySelector('#board canvas'),alpha:true,antialias:true,powerPreference:'high-performance'})
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(43,1,.5,5000)
 camera.up.set(0,0,1)
-const sun=new T.DirectionalLight(0xffeed4,2)
+const sun=new T.DirectionalLight(0xffeed4,2.65)
 sun.position.set(-300,300,500)
-scene.add(sun,new T.AmbientLight(0xffffff,1.6))
+scene.add(sun,new T.HemisphereLight(0xe5f2ff,0xc7a376,1.34).translateZ(2))
 const group=new T.Group()
 scene.add(group)
 const diceTable=createDiceTable($('dice'))
-const atlas=await new T.TextureLoader().loadAsync('./atlas.png')
-atlas.colorSpace=T.SRGBColorSpace
 const colors=['#f65d43','#53afff','#ffca3e','#e9e8dc']
 const resources=['Brick','Lumber','Ore','Grain','Wool']
 const cards=['Knight','Road Building','Year of Plenty','Monopoly','Victory Point']
@@ -19,23 +17,40 @@ const offline=document.documentElement.hasAttribute('data-wasm') ? (await import
 const types= ['Human','Heuristic','Neural · 1M','Neural · 10M','Harbor']
 if(offline)types.length=2
 const paths=['Settlement','Road','City','Bank','End turn','Roll dice','Buy development','Play','Discard','Move robber','Steal','Take','Offer','Accept','Pass','Deal','Cancel']
-const hex=new T.CylinderGeometry(49.6,50,5,6).rotateX(Math.PI/2)
+// The terrain provides the lid. A second flat surface under it can fight for depth.
+const hex=new T.CylinderGeometry(50,49.8,5,6,1,true).rotateX(Math.PI/2)
 const block=new T.BoxGeometry()
 const roofs=new T.ConeGeometry(10,9,4).rotateY(Math.PI/4).rotateX(Math.PI/2)
 const pawn=new T.SphereGeometry(1,20,12)
-const world=landscape(scene,renderer,sun,atlas)
+const world=await landscape(scene,renderer,sun)
 const board=$('board'), focus=new T.Vector3(),ray=new T.Raycaster()
-let yaw=0,tilt=.52,zoom=1,drag
+let yaw=0,tilt=.52,zoom=1,drag,flat=false
+const viewButtons=$('viewMode').querySelectorAll('button')
+viewButtons.forEach((button,index)=>{
+ button.onclick=()=>{
+  flat=index===0
+  viewButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+  world.setFlat(flat)
+  update()
+ }
+})
 function project(e){
  const v=e.anchor.clone().project(camera)
- e.hidden=Math.abs(v.z)>1
+ e.hidden=Math.abs(v.z)>1 || (zoom>4 && e.classList.contains("token"))
  e.style.left=(1+v.x)*50+'%'
  e.style.top=(1-v.y)*50+'%'
 }
 function update(){
+ if(!flat)world.detail(zoom,focus)
  const distance=695/Math.min(1,camera.aspect)/zoom
  camera.position.set(Math.sin(yaw)*Math.sin(tilt),-Math.cos(yaw)*Math.sin(tilt),Math.cos(tilt)).multiplyScalar(distance).add(focus)
- camera.lookAt(focus)
+ if(!flat&&zoom>3){
+  const lift=T.MathUtils.smoothstep(zoom,3,11)*(world.elevation(focus.x,focus.y)+2)
+  camera.position.z=Math.max(camera.position.z+lift,world.elevation(camera.position.x,camera.position.y)+4)
+  camera.lookAt(focus.x,focus.y,lift)
+ }else camera.lookAt(focus)
+ camera.near=Math.max(.45,(camera.position.z-55)*.1)
+ camera.updateProjectionMatrix()
  camera.updateMatrixWorld()
  for(const e of $('labels').children)project(e)
 }
@@ -60,7 +75,7 @@ board.onpointermove=e=>{
 board.addEventListener('wheel',e=>{
  e.preventDefault()
  const before=groundPoint(e),old=zoom
- zoom=T.MathUtils.clamp(old*Math.exp(-e.deltaY*(e.deltaMode?.04:.0014)),1,14)
+ zoom=T.MathUtils.clamp(old*Math.exp(-e.deltaY*(e.deltaMode?.04:.0014)),1,22)
  update()
  const after=groundPoint(e)
  if(zoom>old&&before&&after)focus.add(before.sub(after)).clampLength(0,235)
@@ -76,11 +91,21 @@ renderer.setAnimationLoop(t=>{
  renderer.render(scene,camera)
 })
 const materials=new Map()
+const outline=new T.MeshBasicMaterial({color:0x211d20,side:T.BackSide})
 function mesh(shape,color,x,y,z,w=1,d=1,h=1){
- if(!materials.has(color))materials.set(color,new T.MeshStandardMaterial({color}))
+ const piece=colors.includes(color)
+ if(!materials.has(color))materials.set(color,new T.MeshStandardMaterial({
+  color,emissive:piece?color:0,emissiveIntensity:.22,roughness:piece?.52:.9
+ }))
  const obj=new T.Mesh(shape,materials.get(color))
  obj.position.set(x,-y,z)
  obj.scale.set(w,d,h)
+ if(piece){
+  const rim=new T.Mesh(shape,outline)
+  if(shape===block)rim.scale.set(1+1.5/w,1+1.5/d,1+1.5/h)
+  else rim.scale.setScalar(1.12)
+  obj.add(rim)
+ }
  obj.castShadow=obj.receiveShadow=true
  group.add(obj)
  return obj
@@ -102,7 +127,7 @@ function draw(active){
  const mid=([a,b])=>[0,1].map(i=>(sites[a][i]+sites[b][i])/2)
  world.build(tiles)
  tiles.forEach(([x,y,r,n],i)=>{
-  mesh(hex,0xeab970,x,y,0)
+  mesh(hex,0x675e54,x,y,0)
 
   if(n){
    const token=label([x,y],'token',n)
@@ -148,6 +173,8 @@ function draw(active){
 }
 new ResizeObserver(()=>{
  const width=$('board').clientWidth
+ const pixels=Math.max(1,width*board.clientHeight)
+ renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio,1.8),2.5,Math.sqrt(6500000/pixels)))
  renderer.setSize(width,board.clientHeight,false)
  camera.aspect=width/board.clientHeight
  camera.updateProjectionMatrix()
@@ -325,23 +352,39 @@ document.onkeydown=e=>{
 request({seats})
 
 
-function landscape(scene,renderer,sun,atlas){
+async function landscape(scene,renderer,sun){
  const time={value:0}, centers={value:Array.from({length:19},()=>new T.Vector2())}
  renderer.shadowMap.enabled=true
  renderer.shadowMap.autoUpdate=false
  sun.castShadow=true
- sun.shadow.mapSize.set(2048,2048)
+ sun.shadow.mapSize.set(4096,4096)
  Object.assign(sun.shadow.camera,{left:-260,right:260,top:260,bottom:-260,far:1100})
  sun.shadow.camera.updateProjectionMatrix()
- sun.shadow.normalBias=.22
- const sea=new T.Mesh(new T.PlaneGeometry(12000,12000),new T.ShaderMaterial({
- uniforms:{time,centers},
+ sun.shadow.normalBias=.105
+ sun.shadow.bias=-.000055
+ const textures=new T.TextureLoader()
+ function texture(name,linear=false,repeat=false){
+  const map=textures.load('./nature/'+name+'.webp',()=>{renderer.shadowMap.needsUpdate=true})
+  if(!linear)map.colorSpace=T.SRGBColorSpace
+  map.flipY=repeat
+  map.anisotropy=name==='waves'?4:Math.min(16,renderer.capabilities.getMaxAnisotropy())
+  if(repeat)map.wrapS=map.wrapT=T.RepeatWrapping
+  return map
+ }
+ const sea=new T.Mesh(new T.PlaneGeometry(2,2,224,224),new T.ShaderMaterial({
+ uniforms:{time,centers,waves:{value:texture('waves',true,true)}},
  vertexShader:`
  varying vec3 p;
- void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+ uniform float time;
+ void main(){
+  vec2 q=position.xy*(580.+4200.*pow(abs(position.xy),vec2(12.)));
+  p=vec3(q,-2.+.51*sin(dot(q,vec2(.09,.22))-time*1.5)+.24*sin(dot(q,vec2(-.25,.17))-time*1.7));
+  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+ }`,
  fragmentShader:`
  varying vec3 p;
  uniform float time;
+ uniform sampler2D waves;
  uniform vec2 centers[19];
  float hash(vec2 q){vec3 a=fract(q.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 q){
@@ -361,47 +404,244 @@ function landscape(scene,renderer,sun,atlas){
  u=mat2(1.78,1.03,-1.03,1.78)*u;
  amp*=.51;t*=-1.24;}
  vec3 v=normalize(cameraPosition-p);
- vec2 slope=vec2(dFdx(h),dFdy(h));
- vec3 dx=dFdx(p),dy=dFdy(p);
- vec3 n=normalize(cross(dx+vec3(0,0,slope.x*1.65),dy+vec3(0,0,slope.y*1.65)));
- float f=pow(1.-max(0.,dot(n,v)),4.);
- float glint=max(0.,dot(reflect(-v,n),normalize(vec3(-.5,.6,.75))));
- float beach=d+5.*(h-1.);
- vec3 c=mix(vec3(.038,.52,.46),vec3(.003,.083,.16),smoothstep(0.,58.,beach));
- c*=.56+.48*h;
- c=mix(c,vec3(.58,.81,.97),.055+f*.85);
- c+=vec3(1.,.94,.78)*(pow(glint,120.)*2.+pow(glint,12.)*.15);
- float foam=1.-smoothstep(.2,2.7,abs(beach-1.5-sin(time+q.x*.14)));
- c=mix(c,vec3(.85,1.,.96),foam*smoothstep(.45,1.22,h));
+ vec2 drift=vec2(.017,.031)*time;
+ vec2 ripple=texture2D(waves,q/124.-drift).rg-.5;
+ ripple+=.72*(texture2D(waves,q.yx/49.+drift*.83).gr-.5);
+ ripple+=.42*(texture2D(waves,q/15.-drift*1.33).rg-.5);
+ vec2 swell=vec2(.09,.22)*.51*cos(dot(q,vec2(.09,.22))-time*1.5)
+           +vec2(-.25,.17)*.24*cos(dot(q,vec2(-.25,.17))-time*1.7);
+ vec3 n=normalize(vec3(ripple-swell,1.));
+ vec3 refl=reflect(-v,n);
+ float f=.025+.975*pow(1.-clamp(dot(v,n),0.,1.),5.);
+ float glint=max(0.,dot(refl,normalize(vec3(-.5,.6,.84))));
+ float beach=max(0.,d+6.*(h-1.)+p.z+2.);
+ vec3 water=mix(vec3(.034,.46,.39),vec3(.001,.048,.102),1.-exp(-beach*.054));
+ water*=.46+.45*h+.21*n.y;
+ vec3 sky=mix(vec3(.46,.62,.75),vec3(.14,.35,.61),smoothstep(.0,.86,refl.z));
+ vec3 c=mix(water,sky,f*.76);
+ c+=vec3(1.,.9,.71)*(pow(glint,410.)*1.85+pow(glint,38.)*.11);
+ float lace=noise(q*1.15+ripple*3.+time*.39);
+ float wash=sin(1.08*beach+time*1.8+4.*h);
+ float froth=exp(-beach*.24)*(.95+.43*wash)+.42*lace;
+ c=mix(c,vec3(.82,.97,1.),smoothstep(.65,1.41,froth));
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
  }`
  }))
- sea.position.z=-2
+ sea.frustumCulled=false
+ sea.material.onBeforeCompile=shader=>muteLandscape(shader,.68,.97)
  scene.add(sea)
  const land=new T.Group()
+ const terrain=[],clusters=[]
+ function elevation(x,y){
+  let z=0
+  for(const tile of terrain){
+   const dx=x-tile.x,dy=y-tile.y
+   const u=dx*tile.cos+dy*tile.sin,v=dy*tile.cos-dx*tile.sin
+   if(Math.abs(u)>48||Math.abs(v)>53)continue
+   for(const [dx,dy] of [[0,0],[2,0],[-2,0],[0,2],[0,-2]]){
+    const e=tile.edge(u+dx,v+dy)
+    if(e>0)z=Math.max(z,tile.height(u+dx,v+dy,true)*T.MathUtils.smoothstep(e,0,2))
+   }
+  }
+  return z
+ }
+ // Changing yaw alone must never swap a mesh under the camera.
+ function detail(zoom,focus){
+  for(const c of clusters){
+   const near=zoom>(c.high?3.4:4)&&Math.hypot(c.x-focus.x,c.y-focus.y)<(c.high?165:145)
+   if(near===c.high)continue
+   c.high=near
+   for(const [base,high] of c.pairs){
+    base.visible=!near
+    high.visible=near
+   }
+   renderer.shadowMap.needsUpdate=true
+  }
+ }
  scene.add(land)
- const ground=new T.MeshStandardMaterial({vertexColors:true,map:atlas})
- ground.onBeforeCompile=s=>s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',
- 'diffuseColor.rgb *= .73 + texture2D(map,vMapUv).rgb * 1.35;')
- const solid=new T.MeshStandardMaterial(),wind=solid.clone()
- wind.onBeforeCompile=s=>{
-  s.uniforms.clockTime=time
-  s.vertexShader='uniform float clockTime;\n'+s.vertexShader.replace('#include <begin_vertex>',`
-  #include <begin_vertex>
-  vec3 w=(instanceMatrix*vec4(position,1.)).xyz;
-  float t=clockTime-w.x*.031-w.y*.013;
-  float gust=smoothstep(.25,.97,sin(t*.84));
-  float bend=(.025+gust*(.19+.064*sin(t*5.+w.y)))*(position.z+.5);
-  vec2 axis=normalize(instanceMatrix[0].xy);
-  transformed.xy+=bend*vec2(axis.x/length(instanceMatrix[0].xy),-axis.y/length(instanceMatrix[1].xy))*instanceMatrix[2].z;
+ // The original 4x4 illustration atlas shares the same hex grid and pieces.
+ const print=new T.Group()
+ scene.add(print)
+ print.visible=false
+ const atlas=new T.TextureLoader().load('./atlas.png')
+ atlas.colorSpace=T.SRGBColorSpace
+ atlas.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy())
+ const ink=new T.MeshBasicMaterial({map:atlas})
+ const faces=Array.from({length:6},(_,r)=>{
+  const face=new T.CircleGeometry(50,6,Math.PI/2)
+  const uv=face.attributes.uv
+  for(let i=0;i<uv.count;i++){
+   uv.setXY(i,(r%4+.005+.99*uv.getX(i))/4,1-(Math.floor(r/4)+.995-.99*uv.getY(i))/4)
+  }
+  return face
+ })
+ function setFlat(enabled){
+  print.visible=enabled
+  land.visible=sea.visible=!enabled
+  renderer.shadowMap.needsUpdate=true
+ }
+ // Compress chroma around perceived brightness in display space. Leave player
+ // materials and UI outside this pass so all four seat colors stay distinct.
+ function muteLandscape(shader,cap=.50,gain=.76){
+  shader.fragmentShader=shader.fragmentShader.replace('#include <colorspace_fragment>',`
+   #include <colorspace_fragment>
+   vec3 displayRGB=clamp(gl_FragColor.rgb,0.,1.);
+   float hi=max(displayRGB.r,max(displayRGB.g,displayRGB.b));
+   float lo=min(displayRGB.r,min(displayRGB.g,displayRGB.b));
+   float gray=dot(displayRGB,vec3(.2126,.7152,.0722));
+   float limit=${cap.toFixed(3)};
+   float strength=min(${gain.toFixed(3)},limit*gray/max(.0001,hi-lo-limit*(hi-gray)));
+   gl_FragColor.rgb=mix(vec3(gray),displayRGB,mix(strength,1.,.5));
   `)
  }
- const shapes={
-  rock:new T.DodecahedronGeometry(.5),ball:new T.IcosahedronGeometry(.5,1),
-  box:new T.BoxGeometry(),pine:new T.ConeGeometry(.5,1,11,1,true).rotateX(Math.PI/2),
-  blade:new T.ConeGeometry(.5,1,3,1,true).rotateX(Math.PI/2)
+ const ground=Array.from({length:6},(_,i)=>{
+  const mat=new T.MeshStandardMaterial({vertexColors:true,map:texture(i,false,true),
+   normalMap:texture(i+'N',true,true),roughness:.91})
+  mat.normalScale.setScalar(.88)
+  mat.onBeforeCompile=shader=>{
+   muteLandscape(shader)
+   if(i===2){
+    // Blend three projections on cliffs instead of deriving a tangent frame
+    // from UVs that reverse direction on steep faces.
+    shader.vertexShader='varying vec3 rockPos,rockNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+     #include <begin_vertex>
+     rockPos=position/19.;
+     rockNormal=normal;
+    `)
+    shader.fragmentShader='varying vec3 rockPos,rockNormal;\n'+shader.fragmentShader
+     .replace('#include <map_fragment>',`
+      vec3 rn=normalize(rockNormal);
+      vec3 weights=pow(abs(rn),vec3(4.));
+      weights/=max(dot(weights,vec3(1.)),.0001);
+      vec3 stone=texture2D(map,rockPos.yz).rgb*weights.x
+                +texture2D(map,rockPos.xz).rgb*weights.y
+                +texture2D(map,rockPos.xy).rgb*weights.z;
+      diffuseColor.rgb*=stone;
+     `)
+     .replace('#include <normal_fragment_maps>',`
+      vec2 nx=texture2D(normalMap,rockPos.yz).xy*2.-1.;
+      vec2 ny=texture2D(normalMap,rockPos.xz).xy*2.-1.;
+      vec2 nz=texture2D(normalMap,rockPos.xy).xy*2.-1.;
+      vec3 slope=vec3(0.,nx)*weights.x+vec3(ny.x,0.,ny.y)*weights.y+vec3(nz,0.)*weights.z;
+      normal=normalize(mat3(viewMatrix)*(rn+.48*(slope-rn*dot(rn,slope))));
+     `)
+    return
+   }
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+    #include <map_fragment>
+    vec3 fine=texture2D(map,mat2(2.9,2.1,-2.1,2.9)*vMapUv).rgb;
+    diffuseColor.rgb*=clamp((fine+.09)/(sampledDiffuseColor.rgb+.09),.45,1.7)*.32+.68;
+   `)
+  }
+  mat.customProgramCacheKey=()=>i===2?'cliff':i===0?'quarry':'soil'
+  return mat
+ })
+ // Use elevation rather than UVs so the sediment runs across vertical faces.
+ const soilShader=ground[0].onBeforeCompile
+ ground[0].onBeforeCompile=s=>{
+  soilShader(s)
+  s.vertexShader='varying vec3 quarry;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   quarry=position;
+  `)
+  s.fragmentShader='varying vec3 quarry;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   float bed=quarry.z+.16*sin(quarry.x*.20)+.12*sin(quarry.y*.32);
+   float clay=smoothstep(-.75,.7,sin(bed*1.51+.25*sin(bed*3.4)));
+   float sandstone=smoothstep(.56,.96,sin(bed*3.68+.54*cos(bed*1.3)));
+   vec3 strata=mix(vec3(.73,.55,.65),vec3(1.19,1.28,.98),clay);
+   diffuseColor.rgb*=mix(strata,vec3(1.43,1.94,1.58),sandstone*.82);
+  `)
  }
+ // Evaluate the same rolling ground under each stalk, not just at patch centers.
+ function fieldHeight(x,y,margin){
+  return 2.5+T.MathUtils.clamp((margin-2)/10,0,1)*(1.6+1.2*Math.sin(x*.13)*Math.sin(y*.12))
+ }
+ // Clip patches and their shadows to the same hex in tile coordinates.
+ function fieldShader(s){
+  s.vertexShader='varying vec2 fieldXY;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   vec2 p=(instanceMatrix*vec4(position,1.)).xy;
+   vec2 drift=.34*vec2(sin(.43*p.y+.17*p.x),cos(.37*p.x-.14*p.y));
+   fieldXY=p+drift;
+   vec2 a=abs(fieldXY);
+   float margin=43.30127-max(a.x,dot(a,vec2(.5,.8660254)));
+   float wave=sin(.38*p.x+.24*p.y)+.55*cos(.73*p.y-.29*p.x);
+   float rise=clamp((margin-2.)/10.,0.,1.)*(1.6+1.2*sin(fieldXY.x*.13)*sin(fieldXY.y*.12));
+   float stature=(.96+.14*wave)*mix(.65,1.,smoothstep(.2,3.4,margin));
+   drift+=position.z*vec2(.22*wave,.15*cos(.48*p.x));
+   transformed.xy+=transpose(mat2(instanceMatrix))*drift/dot(instanceMatrix[0].xy,instanceMatrix[0].xy);
+   transformed.z=position.z*stature+(2.5+rise-.18-instanceMatrix[3].z)/instanceMatrix[2].z;
+  `)
+  s.fragmentShader='varying vec2 fieldXY;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>',`
+   #include <clipping_planes_fragment>
+   vec2 fieldAbs=abs(fieldXY);
+   if(max(fieldAbs.x,dot(fieldAbs,vec2(.5,.8660254)))>43.30127)discard;
+  `).replace('#include <color_fragment>',`
+   #include <color_fragment>
+   float ripe=.5+.25*sin(dot(fieldXY,vec2(.19,.32)))+.25*cos(dot(fieldXY,vec2(.43,-.17)));
+   diffuseColor.rgb*=mix(vec3(.75,.94,.62),vec3(1.17,1.05,1.25),ripe);
+  `)
+ }
+ const models=await (await fetch('./nature/models.json')).json()
+ const detailResponse=await fetch('./nature/detail.json')
+ if(detailResponse.ok)Object.assign(models,await detailResponse.json())
+ await Promise.all(Object.entries(models).map(async ([asset,model])=>{
+  const name=asset.replace(/^hd-/,'')
+  const data=await (await fetch('./nature/'+asset+'.bin')).arrayBuffer()
+  const geo=model.geo=new T.BufferGeometry()
+  const vertices=new T.InterleavedBuffer(new Float32Array(data,0,model.count*11),11)
+  for(const [attr,size,offset] of [['position',3,0],['normal',3,3],['uv',2,6],['color',3,8]])
+   geo.setAttribute(attr,new T.InterleavedBufferAttribute(vertices,size,offset))
+  geo.setIndex(new T.BufferAttribute(new Uint16Array(data,model.count*44),1))
+  if(name==='grain'){
+   // Both wheat assets start with the same 216 clusters. Keep matching
+   // clusters at both distances and preserve the HD individual stalks.
+   const stride=asset==='grain'?6:24
+   const src=geo.index.array,kept=[]
+   let seed=761
+   for(let i=0;i<216;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    if(seed/4294967296>.42)kept.push(...src.subarray(i*stride,(i+1)*stride))
+   }
+   geo.setIndex(new T.BufferAttribute(new Uint16Array([...kept,...src.subarray(216*stride)]),1))
+  }
+  const leaf=['grass','grain','spruce'].includes(name)
+  const mat=model.mat=new T.MeshStandardMaterial({map:texture(asset),normalMap:texture(asset+'N',true),
+    vertexColors:true,roughness:.87,side:leaf?T.DoubleSide:T.FrontSide,alphaTest:leaf?.38:0})
+  if(leaf){
+   mat.alphaToCoverage=true
+   mat.alphaTest=.29
+   mat.color.multiplyScalar(name==='spruce'?3.8:name==='grass'?1.85:1.4)
+   mat.emissiveMap=mat.map
+   mat.emissive.setScalar(name==='spruce'?.32:.12)
+  }
+  mat.onBeforeCompile=s=>{
+   muteLandscape(s)
+   if(name==='grain')fieldShader(s)
+   if(!leaf&&name!=='trunk')return
+   if(leaf)s.fragmentShader=s.fragmentShader.replace('#include <alphatest_fragment>',`
+    #ifdef ALPHA_TO_COVERAGE
+     float spread=clamp(fwidth(diffuseColor.a)*.65,.13,.34);
+     diffuseColor.a=smoothstep(.31-spread,.31+spread,diffuseColor.a);
+     if(diffuseColor.a<=0.)discard;
+    #else
+     if(diffuseColor.a<.31)discard;
+    #endif
+   `)
+   s.uniforms.clockTime=time
+   s.vertexShader='uniform float clockTime;\n'+s.vertexShader.replace('#include <project_vertex>',`
+    vec3 w=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+    float t=clockTime-w.x*.031-w.y*.013;
+    float gust=smoothstep(.22,.94,sin(t*.84));
+    vec3 bend=vec3(position.z*(.015+gust*(.11+.045*sin(t*4.+w.y))),0.,0.);
+    transformed+=transpose(mat3(instanceMatrix))*bend/length(instanceMatrix[0].xyz);
+    #include <project_vertex>
+   `)
+  }
+  mat.customProgramCacheKey=()=>name==='grain'?'field':leaf?'foliage':name==='trunk'?'trunk':'wildlife'
+ }))
  const dummy=new T.Object3D()
  let key
  function build(tiles){
@@ -409,30 +649,55 @@ function landscape(scene,renderer,sun,atlas){
   const next=JSON.stringify(tiles.map(a=>a.slice(0,3)))
   if(key===next)return
   key=next
-  for(const o of land.children)if(o.isInstancedMesh)o.dispose();else o.geometry.dispose()
+  for(const o of land.children)if(o.isInstancedMesh){o.customDepthMaterial?.dispose();o.dispose()}else o.geometry.dispose()
   land.clear()
+  print.clear()
+  terrain.length=clusters.length=0
   let seed=42
   const rand=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296
-  const batches={},pos=[],uv=[],rgb=[],indices=[]
+  const ranges=[],pos=[],uv=[],rgb=[],indices=[]
   tiles.forEach(([cx,cy,r],id)=>{
+   const batches={}
+   const startIndex=indices.length
    cy=-cy
+   // Only roll an orientation when building a new layout. Board coordinates
+   // and legal move targets stay fixed throughout the match.
+   const turn=Math.floor(Math.random()*6)*Math.PI/3
+   const cos=Math.cos(turn),sin=Math.sin(turn)
+   const unit=25*Math.sqrt(3)
+   cx=Math.round(cx/unit)*unit
+   cy=Math.round(cy/75)*75
+   const illustration=new T.Mesh(faces[r],ink)
+   illustration.position.set(cx,cy,2.5)
+   print.add(illustration)
    centers.value[id].set(cx,cy)
    const edge=(x,y)=>43.3-Math.max(Math.abs(x),.5*Math.abs(x)+.8660254*Math.abs(y))
    const clamp=a=>Math.max(0,Math.min(1,a))
-   function height(x,y){
+   function height(x,y,clearance=false){
     const e=edge(x,y),a=x+Math.sin(y*.24+id)*1.4,b=y+Math.cos(x*.35)*1.2
+    if(r===3)return fieldHeight(x,y,e)
     const rough=Math.sin(x*.79+y*.42)*Math.cos(y*.81)+.45*Math.sin(x*2.1-y)
     let h=1.6+Math.sin(x*.13+id)*Math.sin(y*.12)*1.4+.24*rough
     if(r===2){
      h=Math.max(0,34-1.21*Math.hypot(a+7,b-6),25-1.08*Math.hypot(a-15,b+6),19-Math.hypot(a+17,b+14))
-     h+=Math.min(1,h*.2)*(rough*2.4+2*Math.sin(a*.43+b*.26))
+     const ridge=Math.abs(Math.sin(a*.31+b*.22+Math.sin(b*.27)))
+     h+=Math.min(1,h*.2)*(rough*1.25+2.8-4.5*ridge)
     }
-    if(r===0)h=.3+3.25*Math.floor(Math.min(4,Math.max(0,(Math.hypot(a,b)-6)/6)))*clamp((b+24)/13)+rough*.42
+    if(r===0){
+     const level=Math.min(4,Math.max(0,(Math.hypot(a,b)-6)/6))
+     h=.3+3.25*(clearance?level:Math.floor(level))*clamp((b+24)/13)+rough*.42
+    }
     if(r===5)h=3+2.7*Math.sin(x*.21+Math.sin(y*.13)+y*.1)
-    return 2.5+clamp((e-2)/10)*h
+    return 2.5+clamp((e-2)/10)*Math.max(0,h)
    }
-   const palette=[0xb45530,0x668038,0x737785,0xe3a539,0x84b63c,0xefba69]
-   const N=48
+   const palette=[0xffb295,0xb8f19b,0xc8d3ef,0xffdf8c,0xcaff97,0xffdeab]
+   terrain.push({x:cx,y:cy,height,edge,cos,sin})
+   // Match the subdivision count on both sides of each shared edge.
+   const N=72
+   // Share the six radial seams so lighting is continuous across a summit.
+   const spokes=Array.from({length:6},()=>[])
+   const shared=new Map()
+   const center=pos.length/3
    for(let side=0;side<6;side++){
     const theta=side*Math.PI/3
     let last
@@ -441,11 +706,25 @@ function landscape(scene,renderer,sun,atlas){
      for(let j=0;j<=i;j++){
       const x=50*((i-j)*Math.sin(theta)+j*Math.sin(theta+Math.PI/3))/N
       const y=50*((i-j)*Math.cos(theta)+j*Math.cos(theta+Math.PI/3))/N
-      const z=height(x,y),e=edge(x,y)
-      pos.push(cx+x,cy+y,z)
-      uv.push((r%4+.5+x/100)/4,1-(Math.floor(r/4)+.5-y/100)/4)
-      const c=new T.Color(e<1?0xcfad74:r===2&&z>23+Math.sin(x)*3?0xf5faff:r===0&&z<4?0xd58f57:palette[r])
-      rgb.push(...c.multiplyScalar(.83+rand()*.32).toArray())
+      const z=height(x,y)
+      const index=pos.length/3
+      if(!i)shared.set(index,center)
+      else if(!j||j===i){
+       const spoke=spokes[(side+(j===i?1:0))%6]
+       spoke[i]??=index
+       shared.set(index,spoke[i])
+      }
+      pos.push(cx+x*cos-y*sin,cy+x*sin+y*cos,z)
+      const scale=[16,18,25,15,14,20][r]
+      uv.push((x+z*.37)/scale,(y+z*.49)/scale)
+      const c=new T.Color(palette[r]).multiplyScalar(r===4?2.1:r===1?.92:1.48)
+      if(r===3)c.multiplyScalar(.58)
+      if(r===2){
+       c.multiply(new T.Color(.67,.85,1.23))
+       const snow=T.MathUtils.smoothstep(z+1.8*Math.sin(x*.9)+1.4*Math.cos(y),20,29)
+       c.lerp(new T.Color(5.2,7.1,9),snow)
+      }
+      rgb.push(...c.multiplyScalar(.92+rand()*.16).toArray())
       if(j){
        indices.push(last+j-1,start+j,start+j-1)
        if(j<i)indices.push(last+j-1,last+j,start+j)
@@ -454,54 +733,89 @@ function landscape(scene,renderer,sun,atlas){
      last=start
     }
    }
+   for(let i=startIndex;i<indices.length;i++)indices[i]=shared.get(indices[i])??indices[i]
+   clusters.push({x:cx,y:cy,turn,batches,pairs:[],high:false})
+   ranges.push([startIndex,indices.length-startIndex,r])
    function put(type,color,x,y,z,w,d,h,angle=0){
-    dummy.position.set(cx+x,cy+y,z)
-    dummy.rotation.set(0,0,angle)
+    dummy.position.set(cx+x*cos-y*sin,cy+x*sin+y*cos,z)
+    dummy.rotation.set(0,0,angle+turn)
     dummy.scale.set(w,d,h)
     dummy.updateMatrix()
     ;(batches[type]??=[]).push([dummy.matrix.clone(),new T.Color(color).multiplyScalar(.84+.28*rand())])
    }
-   for(let i=0;i<[180,160,180,4600,3300,32][r];i++){
+   if(r===3){
+    // 6,495 square units / 8.1² gives ~99 patches after clipping, down from 131.
+    const spacing=8.1
+    batches.grain=[]
+    for(let row=-6;row<=6;row++)for(let col=-6;col<=6;col++){
+     const x=(col+(row&1)*.5)*spacing
+     const y=row*spacing
+     if(edge(x,y)<-6)continue
+     dummy.position.set(x,y,height(x,y))
+     dummy.rotation.set(0,0,Math.floor(rand()*2)*Math.PI)
+     dummy.scale.set(2.04,2.04,4.25)
+     dummy.updateMatrix()
+     batches.grain.push([dummy.matrix.clone(),new T.Color(0xffda89)])
+    }
+   }
+   for(let i=0;i<[115,110,100,0,620,28][r];i++){
     const x=rand()*86-43,y=rand()*100-50
-    if(edge(x,y)<5||Math.hypot(x-21,y)<6)continue
+    if(edge(x,y)<5||Math.hypot(x-21*cos,y+21*sin)<6)continue
     const z=height(x,y),s=rand(),a=rand()*6.28
     if(r===1){
-     const h=8+s*14
-     put('box',0x634227,x,y,z+h*.2,.82,.82,h*.55)
-     for(let k=0;k<4;k++){
-      const w=h*(.46-k*.075)
-      put('pine',[0x17472c,0x245c32,0x397839,0x639137][k],x,y,z+h*(.42+k*.135),w,w,h*.39,a+k)
-     }
-    }else if(r===3||r===4){
-     if(r===3&&Math.cos(x*.91+y*.27)<-.68)continue
-     const h=r===3?3+s*2:.7+s*1.8
-     put('blade',r===3?s>.5?0xffd35b:0xd09220:s>.5?0xa4c836:0x578c22,x,y,z+h*.39,.72,.72,h,a)
+     if(i%3===0)put('grass',0xbdce9b,x+2,y,z-.35,4,4,2.6,a)
+     const h=.45+s*.72
+     for(const k of ['spruce','trunk'])put(k,0xffffff,x,y,z-.55,h,h,h,a)
+    }else if(r===4){
+     const w=3.1+s*1.8
+     put('grass',0xf6ffcf,x,y,z-.25,w,w,1.5+s,a)
     }else{
-     const w=1+s**3*5
-     put('rock',r===2?0x646575:r===0?0x984322:0xc68442,x,y,z,w,w*.86,w*.73,a)
+     const w=2+s**3*10
+     const slope=Math.hypot(height(x+1,y)-height(x-1,y),height(x,y+1)-height(x,y-1))*.5
+     if(slope>1.15||z>19)continue
+     put('rock',r===2?0xccccdc:r===0?0xe08552:0xe5b577,x,y,z-w*(.09+.08*slope),w,w,w,a)
     }
    }
    if(r===4)for(let i=0;i<9;i++){
-    const a=i*2.4,x=Math.cos(a)*(14+rand()*16),y=Math.sin(a)*(14+rand()*16),z=height(x,y),dir=rand()*6.28
-    const part=(type,c,u,v,l,w,d,h)=>put(type,c,x+u*Math.cos(dir)-v*Math.sin(dir),y+v*Math.cos(dir)+u*Math.sin(dir),z+l,w,d,h,dir)
-    for(const u of [-1,1])for(const v of [-.64,.64])part('box',0x372924,u,v,.74,.39,.39,1.94)
-    part('ball',0xfff5de,0,0,2,4.3,2.9,2.9)
-    part('ball',0x392e28,1.94,0,2.07,1.8,1.56,1.84)
-    part('ball',0xffefd7,1.74,0,2.86,1.5,1.7,.74)
-    for(const v of [-1,1])part('rock',0x463630,1.82,v,2.43,.63,1,.44)
+    const a=i*.698+id,radius=16+rand()*13,x=Math.cos(a)*radius,y=Math.sin(a)*radius
+    const size=4.4+rand()
+    put('sheep',0xffffff,x,y,height(x,y)-.12,size,size,size,rand()*6.28)
    }
   })
   const geo=new T.BufferGeometry()
   for(const [name,data,size] of [['position',pos,3],['uv',uv,2],['color',rgb,3]])geo.setAttribute(name,new T.Float32BufferAttribute(data,size))
   geo.setIndex(indices)
   geo.computeVertexNormals()
+  for(const range of ranges)geo.addGroup(...range)
   land.add(new T.Mesh(geo,ground))
-  for(const [type,list] of Object.entries(batches)){
-   const obj=new T.InstancedMesh(shapes[type],['pine','blade'].includes(type)?wind:solid,list.length)
+  function instances({geo,mat},list,field){
+   const obj=new T.InstancedMesh(geo,mat,list.length)
+   if(mat.alphaTest)obj.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:mat.map,alphaTest:mat.alphaTest,side:T.DoubleSide})
+   if(field){
+    obj.position.set(field.x,field.y,0)
+    obj.rotation.z=field.turn
+    obj.customDepthMaterial.onBeforeCompile=fieldShader
+   }
    list.forEach(([m,c],i)=>{obj.setMatrixAt(i,m);obj.setColorAt(i,c)})
+   obj.computeBoundingSphere()
+   obj.boundingSphere.radius+=6
    land.add(obj)
+   return obj
   }
+  for(const cluster of clusters){
+   for(const [type,list] of Object.entries(cluster.batches)){
+    const field=type==='grain'?cluster:null
+    const base=instances(models[type],list,field)
+    if(models['hd-'+type]){
+     const high=instances(models['hd-'+type],list,field)
+     high.visible=false
+     cluster.pairs.push([base,high])
+    }
+   }
+   delete cluster.batches
+  }
+  detail(zoom,focus)
   for(const o of land.children)o.castShadow=o.receiveShadow=true
  }
- return {build,time}
+ return {build,time,elevation,detail,setFlat}
 }

@@ -20,6 +20,11 @@ aside{min-height:0;display:flex;flex-direction:column;background:#0c222a;border-
 #notice:empty{display:none}
 header,footer{text-shadow:0 1px 4px #001b28,0 0 10px #001b28;z-index:2;pointer-events:none;position:absolute;left:4%;right:4%;display:flex;justify-content:space-between;align-items:center}
 header{top:2%}footer{bottom:2%;font-size:13px}
+#viewMode{display:flex;padding:3px;border:1px solid #acc8c766;border-radius:10px;background:#07222eeb;box-shadow:0 2px 8px #00151c40}
+#viewMode button{padding:5px 12px;font:bold 13px/1.4 system-ui;border:none;border-radius:7px;background:transparent;color:#cce1df}
+#viewMode button:hover{background:#305460;color:white}
+#viewMode button[aria-pressed=true]{background:#f3bb65;color:#102c34}
+#viewMode button:focus-visible{outline:2px solid white}
 b,h1,h2{font-family:Georgia,serif}
 b{letter-spacing:.16em;font-size:25px}
 h1,h2{font-weight:400;line-height:1.12;margin:12px 0}
@@ -64,7 +69,12 @@ input{width:60px;padding:5px}
 }
 header button,footer button{pointer-events:auto} #labels>*:not(button){pointer-events:none} #labels .hit{z-index:2} </style>
 <main>
-<header><b>CATAN</b><small id="round">Local table</small></header>
+<header><b>CATAN</b>
+ <div id="viewMode" role="group" aria-label="Board view">
+  <button type="button" aria-pressed="false" title="Illustrated tiles">2D</button>
+  <button type="button" aria-pressed="true" title="Living terrain">3D</button>
+ </div>
+ <small id="round">Local table</small></header>
 <div id="board"><canvas></canvas><div id="labels"></div></div>
 <footer><span id="hint">Choose your seats</span><span>10 points to win</span></footer>
 </main>

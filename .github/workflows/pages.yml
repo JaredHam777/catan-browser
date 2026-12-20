@@ -32,6 +32,7 @@ jobs:
           cp Web/node_modules/three/LICENSE site/three-license.txt
           cp Web/dice.js Web/node_modules/cannon-es/dist/cannon-es.js site/
           cp Web/node_modules/cannon-es/LICENSE site/cannon-license.txt
+          cp -r Web/nature site/
           cp Content/Atlas.png site/atlas.png
           cp Content/Hand.png site/hand.png
           # Each fresh HTML document loads one matching set of game modules.
