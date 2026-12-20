@@ -50,4 +50,32 @@ try{
   assert.deepEqual(metrics,[27,true,true])
  }
  console.log('Hand passed duplicate selection, reflow, play eligibility and large hand resizing.')
+ const setup=await p.evaluate(async()=>{
+  const {hand,homes,feedback}=await import('./turn.js')
+  const point=()=>[110,80]
+  const game=(seat,n)=>({actor:seat,current:seat,winner:-1,sites:[],edges:[],tiles:[],bank:[19],moves:[[7,0]],
+   players:[0,1].map(i=>({stock:[3,0,0,0,0],dev:[i===seat?n:1,0,0,0,0]}))})
+  function render(s){
+   hand(s,-1,()=>{})
+   hand(s,0,()=>{})
+   homes(s,['red','blue'],false,point,[])
+  }
+  window.playCard=seat=>{
+   const a=game(seat,1),b=game(seat,0)
+   render(a)
+   window.done=feedback(a,b,point,[],true).then(()=>render(b))
+  }
+  render(game(1,1))
+  return document.querySelectorAll('.home .back').length
+ })
+ assert.equal(setup,4)
+ assert.equal(await p.locator('.home [data-face]').count(),0)
+ for(const seat of [1,0]){
+  await p.evaluate(i=>playCard(i),seat)
+  await p.waitForSelector('#reveal')
+  assert.match(await p.locator('#reveal').innerText(),/Knight/)
+  await p.evaluate(()=>window.done)
+  assert.equal(await p.locator('.home').nth(seat).locator('.history [data-face="5"]').count(),1)
+ }
+ console.log('Private hands and public development plays passed for both seats.')
 }finally{await browser.close()}

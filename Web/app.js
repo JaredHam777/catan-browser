@@ -1,5 +1,5 @@
-import {tabletop,remaining,balance} from './tabletop.js'
-import {hand,menu,menuAction,offers,resetTurn,building,cue,feedback} from './turn.js'
+import {tabletop,balance} from './tabletop.js'
+import {homes,positionHomes,hand,menu,menuAction,offers,resetTurn,building,cue,feedback} from './turn.js'
 import * as T from './three.module.js'
 const $ = id=>document.getElementById(id)
 import {createDiceTable} from './dice.js'
@@ -84,6 +84,7 @@ function update(){
  camera.updateProjectionMatrix()
  camera.updateMatrixWorld()
  for(const e of $('labels').children)project(e)
+ positionHomes(screenPoint,drawPieces.bases)
 }
 function groundPoint(e){
  const b=board.getBoundingClientRect()
@@ -188,15 +189,6 @@ function draw(active){
    mesh(block,0xc4a461,site[0]+u/2,site[1]+v/2,0,Math.hypot(u,v),2,1).rotation.z=Math.atan2(-v,u)
   }
  }
- if(state.bank)for(let i=0;i<6;i++){
-  const stack=label([(i-2.5)*39,-273],'supply','',5)
-  stack.dataset.stack=i
-  stack.title=(resources[i]||'Development cards')+' · '+(state.bank[i]??state.deck)+' left'
-  stack.style.backgroundImage=i===5?'url(./atlas.png)':'url(./hand.png)'
-  stack.style.backgroundSize=i===5?'400% 400%':'500% 200%'
-  stack.style.backgroundPosition=i===5?'100% 33.33%':i*25+'% 0'
-  stack.style.opacity=(state.bank[i]??state.deck)?1:.25
- }
  drawPieces(group,state,seats,colors,!lobby&&state.winner<0)
  renderer.shadowMap.needsUpdate=true
  if(active)state.moves.forEach(([k,i],index)=>{
@@ -239,7 +231,7 @@ async function animateRoll(label,numbers,opening=false){
   cue("dice")
   const quick=fast&&(opening||seats[state.actor])
   await diceTable.roll(numbers,opening,quick)
-  status.textContent=label+' · '+numbers.join(' + ')+' = '+(numbers[0]+numbers[1])
+  status.textContent=opening?label+' · '+(numbers[0]+numbers[1]):''
   await new Promise(resolve=>setTimeout(resolve,quick?110:opening?550:850))
  }catch(error){
   console.error(error)
@@ -267,6 +259,8 @@ function rollIndex(){
 }
 function updateTray(){
  rollTray.disabled=rollIndex()<0
+ $('rollArea').hidden=lobby&&!busy
+ $('diceResult').textContent=''
 }
 rollTray.onclick=()=>{
  const index=rollIndex()
@@ -278,7 +272,7 @@ async function request(payload){
  updateTray()
  panel.inert=true
  clearTimeout(timer)
- $('notice').textContent='Thinking…'
+ $('notice').textContent=''
  try{
   const response=offline?null:await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,version:state?.version})})
   const data=offline?await offline(payload,msg=>{($('aiStatus')||$('notice')).textContent=msg}):await response.json()
@@ -289,6 +283,7 @@ async function request(payload){
   }
   if(payload.seats||state.current!==data.current)declines.clear()
   if(payload.seats){
+   homes(data,colors,true)
    diceTable.reset()
    $('diceResult').textContent='Ready to roll'
   }
@@ -340,8 +335,7 @@ function render(){
  hand(state,live?viewer:-1,request)
  update()
  draw(live&&human)
- $('round').textContent=lobby?'Local table':`Round ${state.round}`
- $('hint').textContent=lobby?'Choose your seats':paused?'Paused':winner>=0?'Match complete':`Player ${actor+1} · ${human?'Your move':types[seats[actor]]}`
+ homes(state,colors,lobby,screenPoint,drawPieces.bases)
  if(lobby){
   panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p>Right-drag to orbit. Scroll over a tile to zoom. Double-click open water or terrain to reset.</p>
   <div class="row">${[2,3,4].map(n=>btn(n+' seats','n'+n,n===seats.length)).join('')}</div><hr>
@@ -353,9 +347,9 @@ function render(){
   <p>Highest opening roll goes first. Place a settlement and a road, then repeat in reverse order.</p>`
   return
  }
- const scores=players.map((q,i)=>`<div data-seat-marker="${i}" class="score ${i===state.current?'owner':''}" title="${i===state.current?'Turn owner · ':''}${types[seats[i]]}">${player(i)} <span>${q.road} road ${state.longest===i?'★':''} · ${q.army} knights ${state.army===i?'★':''}</span><strong>${q.points-(winner>=0||i===actor?q.dev[4]:0)} VP</strong></div>`).join('')
+ const scores=players.map((q,i)=>`<div data-seat-marker="${i}" class="score ${i===state.current?'owner':''}" title="${i===state.current?'Turn owner · ':''}${types[seats[i]]}">${player(i)} <span>${q.road} road ${state.longest===i?'★':''} · ${q.army} knights ${state.army===i?'★':''}</span><strong>${q.points-(winner>=0||live&&i===viewer?q.dev[4]:0)} VP</strong></div>`).join('')
  const active=winner>=0?'Player '+(winner+1)+' wins':paused?'Paused':player(actor)+' · '+types[seats[actor]]
- let html=`<div class="turnTitle"><h2>${active}</h2>${live?btn('Pause','pause'):''}</div><p class="event" role="status">${state.event}</p>`
+ let html=`<div class="turnTitle"><h2>${active}</h2>${live?btn('Pause','pause'):''}</div>`
  if(live&&human){
   const regular=moves.some(([k])=>k===4||k===5)
   const forced=moves[0]?.[0]
@@ -374,9 +368,8 @@ function render(){
   }
   if(regular){
    html+=menu(state)
-   html+=`<div class="pieces">Left · ${remaining(state,actor).map((n,i)=>n+' '+['settlements','roads','cities'][i]).join(' · ')}</div>`
    const end=moves.findIndex(([k])=>k===4||k===5)
-   html+=`<div class="row">${btn(paths[moves[end][0]],end,true)}</div>`
+   if(moves[end][0]===4)html+=`<div class="row">${btn("End turn",end,true)}</div>`
   }
  }else if(live){
   html+='<p id="aiStatus">Choosing a move…</p>'
@@ -387,16 +380,7 @@ function render(){
   html+=confirmEnd?`<p>End this match and lose its progress?</p><div class="row">${btn('Cancel','cancelEnd')}${btn('End match','new',true)}</div>`:
    speedToggle()+`<div class="row">${btn('Resume','pause',true)}${btn('End match','confirmEnd')}</div>`
  }else if(winner>=0)html+=`<div class="row">${btn('Play again','again',true)}${btn('New game','new')}</div>`
- panel.innerHTML=html+'<hr>'+scores+openingResults()
- const hint=$('hint')
- if(live&&human){
-  const kind=building>=0?building:state.moves[0]?.[0]
-  const prompts=['Pick a settlement site','Pick a road edge','Select a settlement to upgrade']
-  const help=state.poll?'Review the trade':state.owed?'Discard '+state.owed+' cards':kind===9?'Choose a tile for the robber':kind===10?'Choose a player to steal from':kind===11?'Choose a resource':building>=0||state.setup||state.freeRoads?prompts[kind]:null
-  if(help)hint.textContent='P'+(actor+1)+' · '+help
-  if(building>=0&&$('controls').scrollTop>0)hint.textContent=help
- }
-
+ panel.innerHTML=html+'<hr>'+scores+(state.setup?openingResults():'')
 }
 panel.onchange=e=>{
  if(e.target.matches('select')){

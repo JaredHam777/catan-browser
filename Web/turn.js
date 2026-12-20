@@ -113,6 +113,109 @@ export function hand(s,seat,send){
   send({index:Number(el.dataset.index)})
  }
 }
+// Public hands store only the two deck totals. Played cards are public by type.
+const rows=[]
+let historyBySeat=[]
+function stack(n,i){
+ const box=document.createElement('div')
+ box.className='stack'
+ for(let j=0;j<n;j++){
+  const el=i>=5?cardNode(i):document.createElement('div')
+  if(i<5)el.className='playingCard back '+(i?'dev':'resource')
+  el.dataset.count=j===n-1&&n>1?n:''
+  el.style.left=(j*32/Math.max(n-1,4))+'%'
+  el.tabIndex=-1
+  box.append(el)
+ }
+ return box
+}
+function totals(player){
+ return [player.stock,player.dev].map(a=>a.reduce((v,n)=>v+n,0))
+}
+export function homes(s,colors,lobby,point,bases){
+ for(const row of rows)row.remove()
+ rows.length=0
+ if(lobby){historyBySeat=[];return}
+ s.players.forEach((p,seat)=>{
+  const row=document.createElement('div')
+  row.className='home'
+  row.style.setProperty('--seat',colors[seat])
+  const played=historyBySeat[seat]??=[]
+  if(seat!==owner||played.length)row.append('P'+(seat+1))
+  if(seat!==owner)totals(p).forEach((n,i)=>{
+   if(!n)return
+   const box=stack(n,i)
+   box.setAttribute('aria-label',n+(i?' development cards':' resources'))
+   row.append(box)
+  })
+  const log=document.createElement('div')
+  log.className='history'
+  for(const i of new Set(played)){
+   const n=played.filter(v=>v===i).length
+   const box=stack(n,i)
+   box.title='P'+(seat+1)+' played '+n+' Ã— '+names[i]
+   log.append(box)
+  }
+  row.append(log)
+  row.hidden=seat===owner&&!played.length
+  rack.before(row)
+  rows.push(row)
+ })
+ positionHomes(point,bases)
+}
+export function positionHomes(point,bases){
+ if(!rows.length)return
+ const w=rack.parentElement.clientWidth,h=rack.parentElement.clientHeight
+ const free=h-(rack.hidden?0:rack.offsetHeight+14)
+ const size=Math.min(w,h)
+ rows.forEach((el,seat)=>{
+  const pos=point(bases?.[seat])
+  el.style.visibility=pos?'visible':'hidden'
+  if(!pos)return
+  const [x,y]=pos
+  const dx=el.offsetWidth/2+6,dy=el.offsetHeight/2+5
+  el.style.left=Math.max(dx,Math.min(w-dx,x))+'px'
+  el.style.top=Math.max(dy,Math.min(free-dy,y+(y<free/2?-1:1)*size*.106))+'px'
+ })
+}
+async function reveal({i,from,start,end},speed){
+ const stage=document.createElement('div')
+ stage.id='reveal'
+ stage.setAttribute('role','status')
+ const el=cardNode(i),detail=document.createElement('small')
+ detail.textContent=effects[i-5]
+ stage.append('Player '+(from+1)+' played',el,detail)
+ document.body.append(stage)
+ const [x,y]=center(el)
+ const pose=([a,b])=>({transform:`translate(${a-x}px,${b-y}px) scale(.15)`,opacity:.25})
+ const full={transform:'none',opacity:1}
+ try{
+  if(!reduced.matches)await animate(el,[pose(start),full],340/speed,0)
+  await new Promise(resolve=>setTimeout(resolve,speed>1?850:1750))
+  if(!reduced.matches)await animate(el,[full,pose(end)],370/speed,0)
+ }finally{
+  stage.remove()
+  const log=historyBySeat[from]??=[]
+  log.push(i)
+ }
+}
+function publicChanges(paths){
+ rows.forEach((row,seat)=>{
+  if(seat===owner)return
+  for(const k of [0,1]){
+   const backs=[...row.querySelectorAll(k?'.back.dev':'.back.resource')]
+   const leaving=paths.filter(p=>p.from===seat&&Number(p.i>=5)===k)
+   for(const p of leaving){
+    const el=backs.pop()
+    if(el){
+     if(row.style.visibility==='visible')p.start=center(el)
+     el.style.visibility='hidden'
+    }
+   }
+  }
+ })
+}
+
 function center(el){
  const r=el.getBoundingClientRect()
  return [r.x+r.width/2,r.y+r.height/2]
@@ -171,13 +274,13 @@ async function transfer(s,paths,speed){
   }
   // Transfers between other players keep using the tabletop trays.
   paths.forEach(({i,start,end},j)=>{
-   const el=cardNode(i)
+   const el=stack(1,Number(i>=5)).firstChild
    el.classList.add('passing')
    el.tabIndex=-1
    document.body.append(el)
    const key=(pos,k,opacity)=>({transform:`translate(${pos[0]}px,${pos[1]}px) scale(${k})`,opacity})
    const mid=[(start[0]+end[0])/2,(start[1]+end[1])/2-55]
-   jobs.push(animate(el,[key(start,.45,0),key(mid,1,1),key(end,.6,0)],680/speed,Math.min(j,7)*60/speed).finally(()=>el.remove()))
+   jobs.push(animate(el,[key(start,.6,0),key(mid,1.22,1),key(end,.65,.8)],680/speed,Math.min(j,7)*60/speed).finally(()=>el.remove()))
   })
  }
  await Promise.all(jobs)
@@ -219,9 +322,8 @@ function tradeMenu(s,ready){
 }
 export function menu(s){
  const ready=match(s,4)>=0
- return `<nav class="tabs">${['Build','Bank','Trade'].map((label,i)=>button(label,'tab:'+i,true,i===tab)).join('')}</nav>
- ${!ready?'<p>Roll to build or trade.</p>':''}
- ${[build,bankMenu,tradeMenu][tab](s,ready)}`
+ return `<nav class="tabs">${['Build','Bank','Trade'].map((label,i)=>button(label,'tab:'+i,ready,ready&&i===tab)).join('')}</nav>
+ ${ready?[build,bankMenu,tradeMenu][tab](s,ready):''}`
 }
 export function offers(s){
  const reply=s.actor!==s.current
@@ -291,15 +393,14 @@ export async function feedback(before,after,point,bases,quick){
  else if(before.current!==after.current)cue('turn')
  else if(!rolling)cue('deal')
  const hub=center(document.getElementById('board'))
- const tray=seat=>point(bases?.[seat])||hub
+ const tray=seat=>rows[seat]&&!rows[seat].hidden&&rows[seat].style.visibility==='visible'
+  ?center(rows[seat]):point(bases?.[seat])||hub
  const paths=[]
- if(owner>=0){
-  after.players[owner].dev.forEach((n,j)=>{
-   const delta=n-before.players[owner].dev[j]
-   const deck=point([97.5,-273])||hub
-   if(delta)paths.push({i:j+5,from:delta<0?owner:-1,to:delta>0?owner:-1,start:deck,end:deck})
-  })
- }
+ after.players.forEach((p,seat)=>p.dev.forEach((n,j)=>{
+  const delta=n-before.players[seat].dev[j]
+  if(delta)paths.push({i:j+5,from:delta<0?seat:-1,to:delta>0?seat:-1,
+   start:delta<0?tray(seat):hub,end:delta>0?tray(seat):hub})
+ }))
  // Pair each unit transferred between seats once, then route the rest to the bank or board.
  for(let i=0;i<5;i++){
   const give=[],take=[]
@@ -326,6 +427,19 @@ export async function feedback(before,after,point,bases,quick){
  if(paths.some(p=>p.to>=0&&p.i<5)&&after.winner<0)cue('harvest')
  rack.inert=true
  help.textContent=''
- try{await transfer(after,paths,quick?3:1)}
+ try{
+  publicChanges(paths)
+  const play=paths.find(p=>p.i>=5&&p.from>=0)
+  if(play){
+   paths.splice(paths.indexOf(play),1)
+   play.end=tray(play.from)
+   if(play.from===owner){
+    const el=chosen||held.find(el=>Number(el.dataset.face)===play.i)
+    if(el){play.start=center(el);el.style.visibility='hidden'}
+   }
+   await reveal(play,quick?3:1)
+  }
+  await transfer(after,paths,quick?3:1)
+ }
  finally{rack.inert=false}
 }
