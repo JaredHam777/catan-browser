@@ -87,7 +87,7 @@ function tray(){
  title.setAttribute('role','status')
  const renderer=new T.WebGLRenderer({antialias:true})
  renderer.setSize(880,480,false)
- renderer.domElement.style.cssText='display:block;width:100%'
+ renderer.domElement.style.cssText='display:block;position:static;width:100%;height:auto;aspect-ratio:11/6'
  renderer.shadowMap.enabled=true
  el.append(title,renderer.domElement)
  document.body.append(el)
@@ -137,3 +137,4 @@ export async function showRoll(label,numbers,opening=false){
  await new Promise(resolve=>setTimeout(resolve,opening?480:850))
  el.hidden=true
 }
+
