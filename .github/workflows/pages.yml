@@ -28,7 +28,9 @@ jobs:
           mkdir site
           docker run --rm -v "$PWD:/src" -w /src emscripten/emsdk:3.1.64 em++ Web/browser.cpp -std=c++20 -O3 --no-entry -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web -sEXPORTED_FUNCTIONS=_start,_act,_propose,_snapshot -sEXPORTED_RUNTIME_METHODS=UTF8ToString -o site/engine.js
           sed '/<!doctype html>/a <html lang="en" data-wasm>' Web/index.html > site/index.html
-          cp Web/{app,offline}.js Web/node_modules/three/build/three.{module,core}.js site/
+          mkdir site/audio
+          cp Content/Audio/*.wav site/audio/
+          cp Web/{app,offline,turn}.js Web/node_modules/three/build/three.{module,core}.js site/
           cp Web/node_modules/three/LICENSE site/three-license.txt
           cp Web/dice.js Web/node_modules/cannon-es/dist/cannon-es.js site/
           cp Web/node_modules/cannon-es/LICENSE site/cannon-license.txt
@@ -37,7 +39,7 @@ jobs:
           cp Content/Hand.png site/hand.png
           # Each fresh HTML document loads one matching set of game modules.
           sed -i "s|./app.js\"|./app.js?v=$GITHUB_SHA\"|" site/index.html
-          sed -i -E "s@'[.]/(dice|offline|engine)[.]js'@'./\1.js?v=$GITHUB_SHA'@g" site/app.js site/offline.js
+          sed -i -E "s@'[.]/(dice|offline|engine|turn)[.]js'@'./\1.js?v=$GITHUB_SHA'@g" site/app.js site/offline.js
           sed -i "s|engine[.]wasm|engine.wasm?v=$GITHUB_SHA|g" site/engine.js
       - uses: actions/upload-pages-artifact@v3
         with:

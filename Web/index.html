@@ -36,9 +36,6 @@ button:hover,select:hover{border-color:#fff1d4;background:#245561}
 button.primary{background:#f3bb65;color:#172834;font-weight:700}
 .row{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
 .row select,.row button{flex:1}
-.row .card{flex:0 0 50px;height:75px;padding:0;background:url(./hand.png);background-size:500% 200%;display:flex;align-items:end;justify-content:end;border-color:#f3bb65}
-.card:disabled{cursor:default;border-color:#40616a}
-.card span{background:#082431;padding:1px 5px;border-radius:5px;font-weight:bold}
 hr{border:0;border-top:1px solid #315059;margin:19px 0}
 i{display:inline-block;width:13px;height:13px;border-radius:50%;margin-right:4px}
 #board{position:absolute;inset:0;overflow:hidden;container-type:size}
@@ -67,13 +64,49 @@ input{width:60px;padding:5px}
  #rollArea{padding:6px 12px}#controls{padding:10px 14px}
  #diceResult{margin-top:0;font-size:13px}
 }
-header button,footer button{pointer-events:auto} #labels>*:not(button){pointer-events:none} #labels .hit{z-index:2} </style>
+header button,footer button{pointer-events:auto} #labels>*:not(button){pointer-events:none} #labels .hit{z-index:2} #controls{padding:12px 16px}
+#rollArea{padding:10px 16px 6px}
+#dice{max-height:17dvh}
+#sound{font-size:12px;padding:5px 9px}
+#panel button:disabled{cursor:default;background:#132d35;color:#90a6a8;border-color:#27474e}
+.turnTitle,.score,.tabs{display:flex;align-items:center;gap:6px}
+.turnTitle h2{flex:1;font-size:21px;margin:0}
+.turnTitle button{padding:4px 10px;font-size:13px}
+.event{margin:5px 0 10px;font-size:14px}
+.score{font-size:13px;padding:4px 0}
+.score span{flex:1;color:#b7cbca}
+.tabs{margin:12px 0 9px}
+.tabs button{flex:1;font-weight:600;padding:7px}
+.recipe{display:grid;grid-template-columns:103px auto;align-items:center;gap:10px;margin:5px 0;font-size:12px;color:#c3eacb;line-height:1.3}
+.recipe button{padding:8px 4px;font-size:14px}
+.short{color:#e9ac97}
+.guide{color:#f3bb65}
+.exchange{display:grid;grid-template-columns:repeat(5,1fr);gap:3px}
+.exchange button{font-size:12px;padding:8px 0}
+.terms{display:grid;grid-template-columns:1fr 1.45fr 1.45fr;align-items:center;gap:6px;font-size:13px}
+.terms strong{text-align:center;color:#f3bb65}
+.terms div{display:flex;justify-content:space-between;align-items:center;font-variant-numeric:tabular-nums}
+.terms button{font-size:18px;line-height:1;padding:6px 0;width:30%;border-radius:5px}
+.faces{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:6px}
+.face,#panel .face:disabled,.emptyCard{font-size:11px;color:#ffe7bd;line-height:1.2;padding:0;border:0;background:transparent;text-align:center}
+.emptyCard{border:1px dashed #436068;background:#102b34;color:#96b3b3;border-radius:6px;display:grid;place-content:center}
+.face span,.flight{background-image:url(./hand.png);background-size:500% 200%;border:1px solid #aac1ad;border-radius:6px}
+.face span{display:flex;align-items:end;justify-content:end;margin:0 auto 3px;width:100%;aspect-ratio:2/3;max-width:48px}
+.face strong{background:#102329ee;padding:2px 5px;border-radius:5px;font-size:15px;color:white}
+.face:enabled span{outline:2px solid #f3bb65}
+.face:hover span,.face:focus-visible span{transform:scale(1.5);position:relative;z-index:5}
+.dev .face{color:#f5c978}
+.flight{pointer-events:none;position:fixed;top:-39px;left:-26px;z-index:50;width:52px;height:78px;border-width:3px;box-shadow:0 5px 12px #0007;display:grid;align-content:end;color:white;text-align:center;font-weight:bold;font-size:11px;text-shadow:0 1px 3px #000,0 0 5px #000}
+@media(max-width:720px) and (orientation:portrait){#sound{padding:4px;font-size:10px}#rollArea{padding:5px 12px}#dice{max-height:10dvh}}
+
+</style>
 <main>
 <header><b>CATAN</b>
  <div id="viewMode" role="group" aria-label="Board view">
   <button type="button" aria-pressed="false" title="Illustrated tiles">2D</button>
   <button type="button" aria-pressed="true" title="Living terrain">3D</button>
  </div>
+ <button id="sound" type="button">Sound on</button>
  <small id="round">Local table</small></header>
 <div id="board"><canvas></canvas><div id="labels"></div></div>
 <footer><span id="hint">Choose your seats</span><span>10 points to win</span></footer>

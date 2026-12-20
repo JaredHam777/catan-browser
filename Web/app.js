@@ -1,3 +1,4 @@
+import {hand,menu,menuAction,offers,resetTurn,building,cue,feedback} from './turn.js'
 import * as T from './three.module.js'
 const $ = id=>document.getElementById(id)
 import {createDiceTable} from './dice.js'
@@ -164,6 +165,7 @@ function draw(active){
  }
  if(active)state.moves.forEach(([k,i],index)=>{
   if(![0,1,2,9].includes(k))return
+  if(state.moves.some(([kind])=>kind===4)&&k!==building)return
   const pos=k===1?mid(edges[i]):k===9?tiles[i]:sites[i]
   const e=label(pos,'hit','')
   e.title=paths[k]+' '+(i+1)
@@ -186,21 +188,18 @@ let state, seats=[0,1,1], lobby=true, paused=false, busy=false, timer
 const panel=$('panel')
 const player=i=>`<i style="background:${colors[i]}"></i> P${i+1}`
 const btn=(text,cmd,primary=false)=>`<button data-cmd="${cmd}" class="${primary?'primary':''}">${text}</button>`
-const goods=(a,names=resources)=>a.map((n,i)=>n?n+' '+names[i]:'').filter(Boolean).join(' · ')||'None'
-function hand(p){
- const faces=[...p.stock,...p.dev].map((n,i)=>{
-  if(!n)return ''
-  const name=[...resources,...cards][i]
-  const playable=state.moves.findIndex(([k,x])=>k===7&&x===i-5)
-  const command=playable<0?'disabled':`data-cmd="${playable}"`
-  return `<button class="card" ${command} title="${name} × ${n}" style="background-position:${i%5*25}% ${i<5?0:100}%"><span>×${n}</span></button>`
- }).join('')
- return faces?`<div class="row">${faces}</div>${goods(p.stock)}<br>${goods(p.dev,cards)}`:'<p>No cards yet</p>'
+function screenPoint(pos){
+ if(!pos)return
+ const v=new T.Vector3(pos[0],-pos[1],10).project(camera)
+ if(Math.max(Math.abs(v.x),Math.abs(v.y),Math.abs(v.z))>1)return
+ const rect=board.getBoundingClientRect()
+ return [rect.left+(1+v.x)*rect.width/2,rect.top+(1-v.y)*rect.height/2]
 }
 async function animateRoll(label,numbers,opening=false){
  const status=$('diceResult')
  status.textContent=label
  try{
+  cue("dice")
   await diceTable.roll(numbers,opening)
   status.textContent=label+' · '+numbers.join(' + ')+' = '+(numbers[0]+numbers[1])
   await new Promise(resolve=>setTimeout(resolve,opening?550:850))
@@ -254,6 +253,12 @@ async function request(payload){
    diceTable.reset()
    $('diceResult').textContent='Ready to roll'
   }
+  if(!payload.seats){
+   try{feedback(state,data,screenPoint,colors)}
+   catch(error){console.error(error)}
+  }
+  resetTurn()
+  $('controls').scrollTop=0
   state=data
   $('notice').textContent=''
   render()
@@ -290,39 +295,31 @@ function render(){
   <p>Highest opening roll goes first. Place a settlement and a road, then repeat in reverse order.</p>`
   return
  }
- const p=players[actor]
- let html=`<small>${winner>=0?'Final score':paused?'Paused':'At the table'}</small>
- <h2>${winner>=0?'Player '+(winner+1)+' wins':player(actor)+' · '+types[seats[actor]]}</h2>
- ${players.map((q,i)=>`<div class="row">${player(i)} <span style="flex:1">${q.road} road ${state.longest===i?'★':''} · ${q.army} knights ${state.army===i?'★':''}</span><strong>${q.points-(winner>=0||i===actor?q.dev[4]:0)} VP</strong></div>`).join('')}
- <hr>${openingResults()}<p>${state.event}</p>`
+ const scores=players.map((q,i)=>`<div data-seat-marker="${i}" class="score">${player(i)} <span>${q.road} road ${state.longest===i?'★':''} · ${q.army} knights ${state.army===i?'★':''}</span><strong>${q.points-(winner>=0||i===actor?q.dev[4]:0)} VP</strong></div>`).join('')
+ const active=winner>=0?'Player '+(winner+1)+' wins':paused?'Paused':player(actor)+' · '+types[seats[actor]]
+ let html=`<div class="turnTitle"><h2>${active}</h2>${live?btn('Pause','pause'):''}</div><p class="event" role="status">${state.event}</p>`
  if(live&&human){
-  html+=`<small>Your hand</small><div>${hand(p)}</div>`
-  if(state.poll)html+=`<p>P${state.current+1} offers ${goods(state.give)} for ${goods(state.take)}.</p>`
-  if(state.owed)html+=`Discard ${state.owed}`
-  const mapKinds=[...new Set(moves.map(m=>m[0]).filter(k=>[0,1,2,9].includes(k)))]
-  if(mapKinds.length)html+='<h2>'+mapKinds.map(k=>paths[k]).join(' / ')+'</h2>Select a highlighted spot on the island.'
-  let actions='',bank=''
-  moves.forEach(([k,x,y],index)=>{
-   if(mapKinds.includes(k))return
-   if(k===3){
-    bank+=btn(state.rates[x]+' '+resources[x]+' → '+resources[y],index)
-    return
-   }
-   const target=x<0?'':k===7?cards[x]:[10,15].includes(k)?'P'+(x+1):resources[x]
-   actions+=btn(paths[k]+' '+target,index,[4,5].includes(k))
-  })
-  html+=`<div class="row">${actions}</div>`
-  if(bank)html+=`<details><summary>Bank exchange</summary><div class="row">${bank}</div></details>`
-  if(state.canAsk)html+=`<details><summary>Trade with players</summary><p>Enter negative numbers to give and positive numbers to receive.</p>
-  ${resources.map((r,i)=>`<label class="row"><input type="number" value="0" min="-${p.stock[i]}" max="19">${r}</label>`).join('')}
-  ${btn('Ask table','offer')}</details>`
-  html+=`<details><summary>Costs and supply</summary><p>Road · brick, lumber<br>Settlement · brick, lumber, grain, wool<br>City · 3 ore, 2 grain<br>Development · ore, grain, wool</p>Bank · ${goods(state.bank)}<p>${state.deck} cards left</p></details>`
+  const regular=moves.some(([k])=>k===4||k===5)
+  const forced=moves[0]?.[0]
+  if(state.poll)html+=offers(state)
+  else if(!regular){
+   const prompt=['Place a settlement','Place a road','','','','','','','Discard '+state.owed+' more','Move the robber','Choose a victim','Choose a resource'][forced]
+   html+=`<h2>${prompt}</h2>`
+   if([0,1,9].includes(forced))html+='<p>Choose a highlighted spot on the island.</p>'
+   if([8,10,11].includes(forced))html+='<div class="row">'+moves.map(([k,x],i)=>btn(k===10?'Player '+(x+1):resources[x],i)).join('')+'</div>'
+  }
+  html+=hand(state)
+  if(regular){
+   html+=menu(state)
+   const end=moves.findIndex(([k])=>k===4||k===5)
+   html+=`<div class="row">${btn(paths[moves[end][0]],end,true)}</div>`
+  }
  }else if(live){
   html+='<p>Choosing a move…</p>'
   const firstPlacement=state.setup&&players.every(q=>q.points===0)
   timer=setTimeout(()=>request({}),firstPlacement?3000:400)
  }
- panel.innerHTML=html+'<hr><div class="row">'+(winner<0?btn(paused?'Resume':'Pause','pause'):'')+(!live?btn('New game','new'):'')+'</div>'
+ panel.innerHTML=html+(!live?'<div class="row">'+(paused?btn('Resume','pause'):'')+btn('New game','new')+'</div>':'')+'<hr>'+scores+openingResults()
 }
 panel.onchange=e=>{
  if(e.target.matches('select')){
@@ -331,7 +328,7 @@ panel.onchange=e=>{
  }
 }
 panel.onclick=e=>{
- const cmd=e.target.dataset.cmd
+ const cmd=e.target.closest('button')?.dataset.cmd
  if(cmd===undefined||busy)return
  if(/^n\d$/.test(cmd)){
   seats=Array.from({length:+cmd[1]},(_,i)=>seats[i]??1)
@@ -342,8 +339,12 @@ panel.onclick=e=>{
   startGame()
  }else if(cmd==='pause'){
   paused=!paused;render()
- }else if(cmd==='offer'){
-  request({offer:Array.from(panel.querySelectorAll('input'),e=>Number(e.value))})
+ }else if(menuAction(cmd,request)){
+  if(!busy){
+   render()
+   const focusButton=Array.from(panel.querySelectorAll('button')).find(b=>b.dataset.cmd===cmd)
+   focusButton?.focus({preventScroll:true})
+  }
  }else request({index:+cmd})
 }
 document.onkeydown=e=>{
