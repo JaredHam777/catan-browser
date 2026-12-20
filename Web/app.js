@@ -12,9 +12,9 @@ scene.add(sun,new T.HemisphereLight(0xe5f2ff,0xc7a376,1.34).translateZ(2))
 const group=new T.Group()
 scene.add(group)
 const diceTable=createDiceTable($('dice'))
-const palette=['#e03b31','#247ad5','#ff921d','#fff5e3']
+const palette=['#247ad5','#e03b31','#ff921d','#fff5e3']
 const colors=palette.slice()
-const colorNames=['Red','Blue','Orange','White']
+const colorNames=['Blue','Red','Orange','White']
 const drawPieces=await tabletop()
 let fast=false,confirmEnd=false
 const declines=new Set()
@@ -26,7 +26,8 @@ function swatches(seat){
 }
 const resources=['Brick','Lumber','Ore','Grain','Wool']
 const offline=document.documentElement.hasAttribute('data-wasm') ? (await import('./offline.js')).play : null
-const types= ['Human','Heuristic','Neural · 1M','Neural · 10M','Harbor']
+// Keep Harbor's original ID so saved seats still select the same policy.
+const types={0:'Human',1:'AI - Heuristic',4:'AI - Neural 13M (Harbor)'}
 
 const paths=['Settlement','Road','City','Bank','End turn','Roll dice','Buy development','Play','Discard','Move robber','Steal','Take','Offer','Accept','Pass','Deal','Cancel']
 // The terrain provides the lid. A second flat surface under it can fight for depth.
@@ -34,7 +35,8 @@ const hex=new T.CylinderGeometry(50,49.8,5,6,1,true).rotateX(Math.PI/2)
 const block=new T.BoxGeometry()
 const world=await landscape(scene,renderer,sun)
 const board=$('board'), focus=new T.Vector3(),ray=new T.Raycaster()
-let yaw=0,tilt=.52,zoom=1,drag,flat=false
+let yaw=0,tilt=.52,zoom=1,drag,flat=true
+world.setFlat(flat)
 const viewButtons=$('viewMode').querySelectorAll('button')
 viewButtons.forEach((button,index)=>{
  button.onclick=()=>{
@@ -352,11 +354,11 @@ function render(){
  if(lobby){
   panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p>Right-drag to orbit. Scroll over a tile to zoom. Double-click open water or terrain to reset.</p>
   <div class="row">${[2,3,4].map(n=>btn(n+' seats','n'+n,n===seats.length)).join('')}</div><hr>
-  ${seats.map((id,i)=>`<div class="row">${player(i)} <select aria-label="Player ${i+1}" data-seat="${i}">${types.map((name,j)=>`<option value="${j}" ${id===j?'selected':''}>${name}</option>`).join('')}</select>${swatches(i)}</div>`).join('')}
+  ${seats.map((id,i)=>`<div class="row seatChoice">${player(i)} <select aria-label="Player ${i+1}" data-seat="${i}">${Object.entries(types).map(([j,name])=>`<option value="${j}" ${id===Number(j)?'selected':''}>${name}</option>`).join('')}</select>${swatches(i)}</div>`).join('')}
   <p class="balance" title="Best junction production per 36 rolls and the difference between the strongest and weakest simulated two-site drafts">${balance(state)}</p>
   ${speedToggle()}
   <div class="row">${btn('Shuffle map','shuffle')}${btn('Start game','start',true)}</div>
-  ${offline&&seats.some(id=>id>=2)?'<p>Selected AI downloads on its first turn. '+[...new Set(seats)].filter(id=>id>=2).map(id=>types[id]+' · '+[0,0,5,41,36][id]+' MB').join(', ')+'.</p>':''}
+  ${offline&&seats.includes(4)?'<p>Harbor downloads on its first turn (36 MB).</p>':''}
   <p>Highest opening roll goes first. Place a settlement and a road, then repeat in reverse order.</p>`
   return
  }
@@ -480,8 +482,8 @@ function refreshSave(message){
   try{slot=JSON.parse(raw)}catch{}
   const valid=validSave(slot)
   load.disabled=busy||loading||!valid
-  info.textContent=message||(busy?'Finishing the current moveâ€¦':valid?
-   slot.players.length+' players Â· Saved '+new Date(slot.savedAt).toLocaleString():
+  info.textContent=message||(busy?'Finishing the current move…':valid?
+   slot.players.length+' players · Saved '+new Date(slot.savedAt).toLocaleString():
    raw?'This save is damaged or incompatible.':'One save slot in this browser on this device.')
  }catch{
   save.disabled=true
@@ -496,17 +498,21 @@ $('saveMatch').onclick=()=>{
    expected:JSON.stringify(position),colors,fast,frequencies,history:playedCards(),declines:[...declines]}
   if(!validSave(slot))throw Error('This match cannot be saved. Reload the latest game version.')
   localStorage.setItem(saveKey,JSON.stringify(slot))
-  refreshSave('Game saved in this browser Â· '+new Date(slot.savedAt).toLocaleTimeString())
+  refreshSave('Game saved in this browser · '+new Date(slot.savedAt).toLocaleTimeString())
  }catch(e){refreshSave('Save failed. '+e.message)}
 }
 $('loadMatch').onclick=async()=>{
  if(loading||busy)return
  if(!lobby&&state.winner<0&&!confirm('Load the saved match? Any unsaved progress in this match will be lost.'))return
  loading=true
- refreshSave('Restoring matchâ€¦')
+ refreshSave('Restoring match…')
  try{
   const slot=JSON.parse(localStorage.getItem(saveKey))
   if(!validSave(slot))throw Error('Invalid or incompatible save.')
+  if(slot.players.some(id=>!(id in types))){
+   if(!confirm('This save uses a retired AI. Continue with Harbor for those seats?'))return
+   slot.players=slot.players.map(id=>id in types?id:4)
+  }
   const data=offline?await offline({restore:slot}):await (await fetch('/play',{method:'POST',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({restore:slot,version:state.version})})).json()
   if(data.error)throw Error(data.error)
@@ -534,7 +540,7 @@ $('loadMatch').onclick=async()=>{
  }catch(e){refreshSave('Load failed. '+e.message)}
  finally{
   loading=false
-  if(settings.open)refreshSave($('saveInfo').textContent)
+  if(settings.open)refreshSave($('saveInfo').textContent==='Restoring match…'?'':$('saveInfo').textContent)
  }
 }
 settings.oncancel=e=>{if(loading)e.preventDefault()}

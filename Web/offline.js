@@ -14,7 +14,8 @@ function features(){
  return obs
 }
 async function policy(kind,progress){
- if(!loaded.has(kind))progress('Loading '+['','','1M','10M','Harbor'][kind]+' AI…')
+ if(kind!==4)throw Error('Unsupported AI model.')
+ if(!loaded.has(kind))progress('Loading AI - Neural 13M (Harbor)…')
  const obs=features()
  if(!worker){
   const url=new URL('./policy.js',import.meta.url)

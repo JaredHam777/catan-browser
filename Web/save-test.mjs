@@ -35,7 +35,7 @@ try{
  const count=await page.evaluate(async()=>{
   const url=performance.getEntriesByType('resource').find(e=>e.name.includes('/offline.js')).name
   const {play}=await import(url)
-  const players=[2,1],actions=[]
+  const players=[4,1],actions=[]
   let s=await play({seats:players})
   for(let i=0;i<35&&s.winner<0;i++){
    s=await play({})

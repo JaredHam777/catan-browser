@@ -110,6 +110,9 @@ main{container-type:size}
 .swatches{display:flex;gap:5px}
 .swatches button{padding:0;width:18px;height:18px;border:1px solid #ffffff66;border-radius:50%}
 .swatches [aria-pressed=true]{outline:2px solid #ffdd99;outline-offset:1px}
+.seatChoice{display:grid;grid-template-columns:14px auto 1fr;gap:6px;margin:14px 0}
+.seatChoice .swatches{grid-column:3;justify-content:flex-end;padding:2px 5px}
+.seatChoice select[data-seat]{width:100%}
 select[data-seat]{width:0;min-width:92px;padding:7px;font-size:14px}
 .balance{font-size:14px;color:#ffdb95}
 .speed{justify-content:space-between}
@@ -186,8 +189,8 @@ header{display:flex;align-items:center;justify-content:space-between;padding:9px
 <aside>
 <header>
  <div id="viewMode" role="group" aria-label="Board view">
-  <button type="button" aria-pressed="false" title="Illustrated tiles">2D</button>
-  <button type="button" aria-pressed="true" title="Living terrain">3D</button>
+  <button type="button" aria-pressed="true" title="Illustrated tiles">2D</button>
+  <button type="button" aria-pressed="false" title="Living terrain">3D</button>
  </div>
  <button id="gear" aria-label="Settings" title="Settings" aria-haspopup="dialog">
   <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">

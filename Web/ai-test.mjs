@@ -10,8 +10,10 @@ try{
  page.on('response',r=>{if(r.url().includes('.onnx')||r.status()>=400)console.log(r.status(),r.url())})
  await page.goto(process.argv[2])
  await page.waitForSelector('[data-seat]')
- assert.equal(await page.locator('select[data-seat="0"] option').count(),5)
- for(const i of [0,1,2])await page.locator('select').nth(i).selectOption(String(i+2))
+ assert.deepEqual(await page.locator('select[data-seat="0"] option').allTextContents(),['Human','AI - Heuristic','AI - Neural 13M (Harbor)'])
+ assert.equal(await page.getByRole('button',{name:'Player 1 Blue'}).getAttribute('aria-pressed'),'true')
+ assert.equal(await page.locator('#viewMode [aria-pressed=true]').innerText(),'2D')
+ for(const i of [0,1,2])await page.locator('select').nth(i).selectOption(i===1?'1':'4')
  await page.click('[data-cmd=speed]')
  await page.click('[data-cmd=start]')
  await page.waitForFunction(()=>document.querySelector('#notice button')||document.querySelectorAll('.score strong').length===3&&[...document.querySelectorAll('.score strong')].every(e=>parseInt(e.textContent)>=1))
@@ -19,12 +21,12 @@ try{
  await page.waitForSelector('#panel:not([inert])')
  await page.getByText('Pause',{exact:true}).click()
  await page.getByText('Resume',{exact:true}).waitFor()
- console.log('All three models placed settlements')
+ console.log('Harbor and heuristic AI placed settlements')
  // Run the exact same engine and worker without timers or rendering.
  const result=await page.evaluate(async()=>{
   const url=performance.getEntriesByType('resource').find(e=>e.name.includes('/offline.js')).name
   const {play}=await import(url)
-  let s=await play({seats:[2,3,4,1]})
+  let s=await play({seats:[4,1,4,1]})
   const decisions=[0,0,0,0]
   for(let i=0;i<2000&&s.winner<0;i++){
    decisions[s.actor]++

@@ -5,7 +5,7 @@ ort.env.wasm.wasmPaths=new URL('./',import.meta.url).href
 const sessions=new Map()
 async function load(kind){
  if(!sessions.has(kind)){
-  const res=await fetch(new URL('./models/'+kind+'.onnx'+location.search,import.meta.url))
+  const res=await fetch(new URL('./models/4.onnx'+location.search,import.meta.url))
   if(!res.ok)throw Error('Model download failed ('+res.status+')')
   const session=await ort.InferenceSession.create(await res.arrayBuffer(),{executionProviders:['wasm']})
   sessions.set(kind,session)
