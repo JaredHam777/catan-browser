@@ -1,5 +1,5 @@
 import {tabletop,balance} from './tabletop.js'
-import {homes,positionHomes,hand,menu,menuAction,offers,resetTurn,building,cue,feedback} from './turn.js'
+import {playedCards,restoreCards,homes,positionHomes,hand,menu,menuAction,offers,resetTurn,building,cue,feedback} from './turn.js'
 import * as T from './three.module.js'
 const $ = id=>document.getElementById(id)
 import {createDiceTable} from './dice.js'
@@ -251,6 +251,7 @@ async function startGame(){
  panel.inert=false
  lobby=false
  render()
+ if(settings.open)refreshSave()
 }
 const rollTray=$('rollTray')
 function rollIndex(){
@@ -305,6 +306,8 @@ async function request(payload){
    result.getAnimations().forEach(animation=>animation.cancel())
    result.animate([{opacity:1},{opacity:1,offset:.85},{opacity:0}],3600)
   }
+  if(payload.seats)actions=[]
+  else actions.push(data.command)
   state=data
   $('notice').textContent=''
   if(payload.replay)await startGame()
@@ -320,7 +323,7 @@ async function request(payload){
    $('notice').append(' ',retry)
    $('controls').prepend($('notice'))
   }
- }finally{busy=false;panel.inert=false;updateTray()}
+ }finally{busy=false;panel.inert=false;updateTray();if(settings.open)refreshSave()}
 }
 function openingResults(){
  if(!state.opening)return ''
@@ -367,7 +370,7 @@ function render(){
    html+=offers(state)
    if(actor!==state.current&&seats[state.current]&&moves.some(([k])=>k===14)){
     html+=btn('Pass on all offers this turn','passAll')
-    if(declines.has(actor))timer=setTimeout(()=>request({index:moves.findIndex(([k])=>k===14)}),50)
+    if(!settings.open&&declines.has(actor))timer=setTimeout(()=>request({index:moves.findIndex(([k])=>k===14)}),50)
    }
   }
   else if(!regular){
@@ -384,7 +387,7 @@ function render(){
  }else if(live){
   html+='<p id="aiStatus">Choosing a move…</p>'
   const firstPlacement=state.setup&&players.every(q=>q.points===0)
-  timer=setTimeout(()=>request({}),fast?240:firstPlacement?2200:1650)
+  if(!settings.open)timer=setTimeout(()=>request({}),fast?240:firstPlacement?2200:1650)
  }
  if(paused){
   html+=confirmEnd?`<p>End this match and lose its progress?</p><div class="row">${btn('Cancel','cancelEnd')}${btn('End match','new',true)}</div>`:
@@ -454,13 +457,97 @@ function showDistribution(){
   <tbody><tr>${frequencies.map((n,i)=>`<td title="${actual[i].toFixed(1)}% of rolls">${n}</td>`).join('')}</tr></tbody></table>`
  $('rollNote').textContent=total?'Counts appear below each total. Opening rolls are excluded.':'The match curve appears after the first turn roll.'
 }
+const saveKey='tide.match.v1'
+let actions=[],loading=false
+function validSave(s){
+ const list=(a,n,test)=>Array.isArray(a)&&a.length===n&&a.every(test)
+ const count=n=>Number.isSafeInteger(n)&&n>=0
+ const seat=n=>count(n)&&n<s.players.length
+ return s?.format===1&&s.engine===(offline?'wasm':'native')&&count(s.seed)&&s.seed<=4294967295&&
+  Array.isArray(s.players)&&s.players.length>=2&&s.players.length<=4&&s.players.every(n=>count(n)&&n<5)&&
+  list(s.colors,4,c=>palette.includes(c))&&new Set(s.colors).size===4&&
+  list(s.frequencies,11,count)&&list(s.history,s.players.length,a=>Array.isArray(a)&&a.length<=25&&a.every(i=>count(i)&&i>=5&&i<=8))&&
+  Array.isArray(s.declines)&&s.declines.every(seat)&&Array.isArray(s.actions)&&s.actions.length<=50000&&
+  typeof s.expected==='string'&&count(s.savedAt)
+}
+function refreshSave(message){
+ const save=$('saveMatch'),load=$('loadMatch'),info=$('saveInfo')
+ save.disabled=busy||loading||lobby||!state||state.winner>=0
+ load.disabled=true
+ try{
+  const raw=localStorage.getItem(saveKey)
+  let slot
+  try{slot=JSON.parse(raw)}catch{}
+  const valid=validSave(slot)
+  load.disabled=busy||loading||!valid
+  info.textContent=message||(busy?'Finishing the current moveâ€¦':valid?
+   slot.players.length+' players Â· Saved '+new Date(slot.savedAt).toLocaleString():
+   raw?'This save is damaged or incompatible.':'One save slot in this browser on this device.')
+ }catch{
+  save.disabled=true
+  info.textContent='Browser storage is unavailable.'
+ }
+}
+$('saveMatch').onclick=()=>{
+ try{
+  if(localStorage.getItem(saveKey)&&!confirm('Replace your saved game with this match?'))return
+  const {version,seats:players,seed,command,...position}=state
+  const slot={format:1,engine:offline?'wasm':'native',savedAt:Date.now(),seed,players,actions,
+   expected:JSON.stringify(position),colors,fast,frequencies,history:playedCards(),declines:[...declines]}
+  if(!validSave(slot))throw Error('This match cannot be saved. Reload the latest game version.')
+  localStorage.setItem(saveKey,JSON.stringify(slot))
+  refreshSave('Game saved in this browser Â· '+new Date(slot.savedAt).toLocaleTimeString())
+ }catch(e){refreshSave('Save failed. '+e.message)}
+}
+$('loadMatch').onclick=async()=>{
+ if(loading||busy)return
+ if(!lobby&&state.winner<0&&!confirm('Load the saved match? Any unsaved progress in this match will be lost.'))return
+ loading=true
+ refreshSave('Restoring matchâ€¦')
+ try{
+  const slot=JSON.parse(localStorage.getItem(saveKey))
+  if(!validSave(slot))throw Error('Invalid or incompatible save.')
+  const data=offline?await offline({restore:slot}):await (await fetch('/play',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify({restore:slot,version:state.version})})).json()
+  if(data.error)throw Error(data.error)
+  state=data
+  seats=slot.players
+  actions=slot.actions
+  colors.splice(0,4,...slot.colors)
+  fast=Boolean(slot.fast)
+  frequencies.splice(0,11,...slot.frequencies)
+  declines.clear()
+  slot.declines.forEach(i=>declines.add(i))
+  restoreCards(slot.history)
+  resetTurn()
+  lobby=paused=confirmEnd=false
+  highlight=null
+  zoom=1
+  yaw=0
+  tilt=.52
+  focus.set(0,0,0)
+  diceTable.reset(state.roll?[state.die1,state.die2]:null)
+  $('monopolyResult').getAnimations().forEach(a=>a.cancel())
+  $('notice').textContent=''
+  $('controls').scrollTop=0
+  settings.close()
+ }catch(e){refreshSave('Load failed. '+e.message)}
+ finally{
+  loading=false
+  if(settings.open)refreshSave($('saveInfo').textContent)
+ }
+}
+settings.oncancel=e=>{if(loading)e.preventDefault()}
+settings.onclose=()=>{if(state&&!busy)render()}
 $('gear').onclick=()=>{
+ clearTimeout(timer)
+ refreshSave()
  showDistribution()
  settings.showModal()
 }
-$('closeSettings').onclick=()=>settings.close()
+$('closeSettings').onclick=()=>{if(!loading)settings.close()}
 settings.onclick=e=>{
- if(e.target===settings)settings.close()
+ if(!loading&&e.target===settings)settings.close()
 }
 
 document.onkeydown=e=>{

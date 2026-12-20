@@ -119,6 +119,15 @@ export function hand(s,seat,send){
 // Public hands store only the two deck totals. Played cards are public by type.
 const rows=[]
 let historyBySeat=[]
+export function playedCards(){return historyBySeat}
+export function restoreCards(history){
+ historyBySeat=history
+ owner=-1
+ held=[]
+ rack.replaceChildren()
+ chosen=null
+ help.textContent=''
+}
 function stack(n,i){
  const box=document.createElement('div')
  box.className='stack'

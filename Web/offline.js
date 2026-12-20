@@ -1,5 +1,5 @@
 import createGame from './engine.js'
-const engine=await createGame()
+let engine=await createGame()
 let seats,state,worker,mapSeed
 const loaded=new Set()
 
@@ -42,24 +42,46 @@ async function policy(kind,progress){
   throw error
  }
 }
+// Record the policy outputs, since rerunning a sampled model can change the match.
+function apply(target,move){
+ if(Number.isInteger(move)&&move>=-1&&move<100000)return target._act(move)
+ if(Array.isArray(move)&&move.length===7&&move.every(v=>Number.isInteger(v)&&Math.abs(v)<=1000))
+  return target._decide(...move)
+ return false
+}
+function snapshot(target){
+ return JSON.parse(target.UTF8ToString(target._snapshot()))
+}
 export async function play(req,progress=()=>{}){
- if(req.seats){
+ let command
+ if(req.restore){
+  const {seed,players,actions,expected}=req.restore
+  // Keep the current engine intact until the saved position has been verified.
+  const next=await createGame()
+  next._start(players.length,seed)
+  for(const move of actions)if(!apply(next,move))throw Error('Saved move rejected.')
+  if(JSON.stringify(snapshot(next))!==expected)throw Error('Saved game is incompatible with this version.')
+  engine=next
+  mapSeed=seed
+  seats=players.slice()
+ }else if(req.seats){
   seats=req.seats.slice()
-  if(worker&&[...loaded].some(kind=>!seats.includes(kind))){
-   worker.terminate()
-   worker=null
-   loaded.clear()
-  }
   if(!req.keepMap||mapSeed===undefined)mapSeed=crypto.getRandomValues(new Uint32Array(1))[0]
   engine._start(seats.length,mapSeed)
- }else if(req.offer){
-  if(!req.offer.every(n=>Number.isInteger(n)&&Math.abs(n)<=19)||!engine._propose(...req.offer))
-   throw Error('Check trade quantities and available resources.')
  }else{
   const kind=seats[state.actor]
-  const ok=kind>=2?engine._decide(...await policy(kind,progress)):engine._act(kind?-1:req.index)
-  if(!ok)throw Error('Move rejected by game rules.')
+  if(req.offer){
+   if(req.offer.length!==5||!req.offer.every(n=>Number.isInteger(n)&&Math.abs(n)<=19))
+    throw Error('Check trade quantities and available resources.')
+   command=[8,-1,...req.offer]
+  }else command=kind>=2?await policy(kind,progress):kind?-1:req.index
+  if(!apply(engine,command))throw Error(req.offer?'Check trade quantities and available resources.':'Move rejected by game rules.')
  }
- state=JSON.parse(engine.UTF8ToString(engine._snapshot()))
- return {...state,seats}
+ if(worker&&[...loaded].some(kind=>!seats.includes(kind))){
+  worker.terminate()
+  worker=null
+  loaded.clear()
+ }
+ state=snapshot(engine)
+ return {...state,seats,seed:mapSeed,command}
 }

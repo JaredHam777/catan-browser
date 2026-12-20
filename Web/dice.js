@@ -122,8 +122,11 @@ export function createDiceTable(canvas){
   shadow.position.set(p.x+.09,p.y-.06,.007)
   shadow.material.opacity=.37/Math.max(1,p.z*1.8)
  }
- function reset(){
-  dice.forEach((d,i)=>pose(d,new T.Vector3(i?1:-1,0,.5),new T.Quaternion()))
+ function reset(numbers){
+  dice.forEach((d,i)=>{
+   const face=numbers?faces[values.indexOf(numbers[i])]:up
+   pose(d,new T.Vector3(i?1:-1,0,.5),new T.Quaternion().setFromUnitVectors(face,up))
+  })
   renderer.render(scene,camera)
  }
  reset()
