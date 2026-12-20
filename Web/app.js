@@ -353,6 +353,7 @@ function screenPoint(pos){
 }
 async function animateRoll(label,numbers,opening=false){
  const status=$('diceResult')
+ $('rollArea').classList.add('rolling')
  status.textContent=label
  try{
   cue("dice")
@@ -363,6 +364,7 @@ async function animateRoll(label,numbers,opening=false){
  }catch(error){
   console.error(error)
  }
+ $('rollArea').classList.remove('rolling')
 }
 async function startGame(){
  busy=true
@@ -386,6 +388,7 @@ function rollIndex(){
  return state.moves.findIndex(([kind])=>kind===5)
 }
 function updateTray(){
+ $('mobilePause').disabled=busy
  rollTray.disabled=rollIndex()<0
  $('rollArea').hidden=lobby&&!busy
  $('diceResult').textContent=''
@@ -464,6 +467,32 @@ function openingResults(){
  const rows=rounds.map((rolls,i)=>`<small>${i?'Tie-break '+i:'Opening rolls'}</small><div class="row">${rolls.join('')}</div>`).join('')
  return `<details id="opening" ${state.setup?'open':''}><summary>Player ${state.firstSeat+1} won the opening roll</summary>${rows}</details>`
 }
+// Keep a manual collapse through redraws, but reopen for the next decision.
+const mobile=matchMedia('(max-width:720px) and (orientation:portrait),(max-height:540px) and (orientation:landscape)')
+const drawer=$('drawerToggle')
+let lastDecision
+function expandDrawer(open){
+ drawer.setAttribute('aria-expanded',String(open))
+ document.body.classList.toggle('expanded',open)
+}
+drawer.onclick=()=>expandDrawer(drawer.getAttribute('aria-expanded')!=='true')
+$('mobilePause').onclick=()=>panel.querySelector('[data-cmd=pause]')?.click()
+function placeScores(){
+ const scores=$('scores')
+ if(scores)(mobile.matches?$('matchInfo'):panel).append(scores)
+}
+mobile.onchange=placeScores
+function turnLayout(mode,label=''){
+ document.body.dataset.mode=mode
+ $('matchInfo').replaceChildren()
+ const decision=mode+':'+state.actor+':'+(state.poll?'trade':state.moves.some(([k])=>k===4)?'regular':state.moves[0]?.[0])
+ if(decision!==lastDecision)expandDrawer(mode==='actions')
+ lastDecision=decision
+ drawer.textContent=label
+ $('mobileStatus').textContent=label
+ $('mobilePause').hidden=lobby||paused||state.winner>=0
+ rollTray.dataset.label='P'+(state.actor+1)+' · Roll dice'
+}
 function render(){
  updateTray()
  clearTimeout(timer)
@@ -477,6 +506,7 @@ function render(){
  draw(live&&human)
  homes(state,colors,lobby,screenPoint,drawPieces.bases)
  if(lobby){
+  turnLayout('setup')
   panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p class="touchHelp">Drag to rotate · Pinch to zoom</p><p class="mouseHelp">Right-drag to orbit. Scroll over a tile to zoom. Double-click open water or terrain to reset.</p>
   <div class="row">${[2,3,4].map(n=>btn(n+' seats','n'+n,n===seats.length)).join('')}</div><hr>
   ${seats.map((id,i)=>`<div class="row seatChoice">${player(i)} <select aria-label="Player ${i+1}" data-seat="${i}">${Object.entries(types).map(([j,name])=>`<option value="${j}" ${id===Number(j)?'selected':''}>${name}</option>`).join('')}</select>${swatches(i)}</div>`).join('')}
@@ -487,6 +517,10 @@ function render(){
   <p>Highest opening roll goes first. Place a settlement and a road, then repeat in reverse order.</p>`
   return
  }
+ const seat='P'+(actor+1)
+ const mode=!live?'summary':!human?'waiting':moves.some(([k])=>k===5)?'roll':'actions'
+ let label=seat+' · '+(state.poll?'Trade':'Actions'+(roll?' · Rolled '+roll:''))
+ if(!human)label=seat+' · Thinking…'
  const scores=players.map((q,i)=>`<div data-seat-marker="${i}" class="score ${i===state.current?'owner':''}" title="${i===state.current?'Turn owner · ':''}${types[seats[i]]}">${player(i)} <span>${q.road} road ${state.longest===i?'★':''} · ${q.army} knights ${state.army===i?'★':''}</span><strong>${q.points-(winner>=0||live&&i===viewer?q.dev[4]:0)} VP</strong></div>`).join('')
  const active=winner>=0?'Player '+(winner+1)+' wins':paused?'Paused':player(actor)+' · '+types[seats[actor]]
  let html=`<div class="turnTitle"><h2>${active}</h2>${live?btn('Pause','pause'):''}</div>`
@@ -502,8 +536,9 @@ function render(){
   }
   else if(!regular){
    const prompt=['Place a settlement','Place a road','','','','','','','Discard '+state.owed+' more','Move the robber','Choose a victim',state.choose<0?'Monopoly · choose a resource':'Year of Plenty · choose a resource'][forced]
-   html+=`<h2>${prompt}</h2>`
-   if([0,1,9].includes(forced))html+='<p>Choose a highlighted spot on the island.</p>'
+   label=seat+' · '+prompt
+   html+=`<h2 class="prompt">${prompt}</h2>`
+   if([0,1,9].includes(forced))html+='<p class="prompt">Choose a highlighted spot on the island.</p>'
    if([8,10,11].includes(forced))html+='<div class="row">'+moves.map(([k,x],i)=>btn(k===10?'Player '+(x+1):resources[x],i)).join('')+'</div>'
   }
   if(regular){
@@ -520,7 +555,9 @@ function render(){
   html+=confirmEnd?`<p>End this match and lose its progress?</p><div class="row">${btn('Cancel','cancelEnd')}${btn('End match','new',true)}</div>`:
    speedToggle()+`<div class="row">${btn('Resume','pause',true)}${btn('End match','confirmEnd')}</div>`
  }else if(winner>=0)html+=`<div class="row">${btn('Play again','again',true)}${btn('New game','new')}</div>`
- panel.innerHTML=html+'<hr>'+scores+(state.setup?openingResults():'')
+ turnLayout(mode,label)
+ panel.innerHTML=html+'<section id="scores"><hr>'+scores+(state.setup?openingResults():'')+'</section>'
+ placeScores()
 }
 panel.onchange=e=>{
  if(e.target.matches('select')){
