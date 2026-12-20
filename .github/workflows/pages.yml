@@ -31,7 +31,7 @@ jobs:
           cp Content/Models/{hut,road,tower,tray,robber}.mesh site/pieces/
           cp Web/tabletop.js Web/policy.js site/
           mkdir site/models
-          cp Web/models/4.onnx site/models/
+          cp Web/models/{4,5}.onnx site/models/
           cp Web/node_modules/onnxruntime-web/dist/{ort.wasm.min.mjs,ort-wasm-simd-threaded.mjs,ort-wasm-simd-threaded.wasm} site/
           mkdir site/audio
           cp Content/Audio/*.wav site/audio/

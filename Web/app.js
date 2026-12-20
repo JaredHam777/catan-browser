@@ -26,8 +26,8 @@ function swatches(seat){
 }
 const resources=['Brick','Lumber','Ore','Grain','Wool']
 const offline=document.documentElement.hasAttribute('data-wasm') ? (await import('./offline.js')).play : null
-// Keep Harbor's original ID so saved seats still select the same policy.
-const types={0:'Human',1:'AI - Heuristic',4:'AI - Neural 13M (Harbor)'}
+// Seat 4 upgrades existing Harbor saves to Harbor v2.
+const types={0:'Human',1:'AI - Heuristic',4:'AI - Neural 13M (Harbor v2)',5:'AI - Neural 30M (Meridian)'}
 
 const paths=['Settlement','Road','City','Bank','End turn','Roll dice','Buy development','Play','Discard','Move robber','Steal','Take','Offer','Accept','Pass','Deal','Cancel']
 // The terrain provides the lid. A second flat surface under it can fight for depth.
@@ -513,7 +513,8 @@ function render(){
   <p class="balance" title="Best junction production per 36 rolls and the difference between the strongest and weakest simulated two-site drafts">${balance(state)}</p>
   ${speedToggle()}
   <div class="row">${btn('Shuffle map','shuffle')}${btn('Start game','start',true)}</div>
-  ${offline&&seats.includes(4)?'<p>Harbor downloads on its first turn (36 MB).</p>':''}
+  ${offline&&seats.includes(5)?'<p>Meridian downloads on its first turn (102 MB).</p>':''}
+  ${offline&&seats.includes(4)?'<p>Harbor v2 downloads on its first turn (36 MB).</p>':''}
   <p>Highest opening roll goes first. Place a settlement and a road, then repeat in reverse order.</p>`
   return
  }
@@ -628,7 +629,7 @@ function validSave(s){
  const count=n=>Number.isSafeInteger(n)&&n>=0
  const seat=n=>count(n)&&n<s.players.length
  return s?.format===1&&s.engine===(offline?'wasm':'native')&&count(s.seed)&&s.seed<=4294967295&&
-  Array.isArray(s.players)&&s.players.length>=2&&s.players.length<=4&&s.players.every(n=>count(n)&&n<5)&&
+  Array.isArray(s.players)&&s.players.length>=2&&s.players.length<=4&&s.players.every(n=>count(n)&&n<6)&&
   list(s.colors,4,c=>palette.includes(c))&&new Set(s.colors).size===4&&
   list(s.frequencies,11,count)&&list(s.history,s.players.length,a=>Array.isArray(a)&&a.length<=25&&a.every(i=>count(i)&&i>=5&&i<=8))&&
   Array.isArray(s.declines)&&s.declines.every(seat)&&Array.isArray(s.actions)&&s.actions.length<=50000&&
@@ -672,7 +673,7 @@ $('loadMatch').onclick=async()=>{
   const slot=JSON.parse(localStorage.getItem(saveKey))
   if(!validSave(slot))throw Error('Invalid or incompatible save.')
   if(slot.players.some(id=>!(id in types))){
-   if(!confirm('This save uses a retired AI. Continue with Harbor for those seats?'))return
+   if(!confirm('This save uses a retired AI. Continue with Harbor v2 for those seats?'))return
    slot.players=slot.players.map(id=>id in types?id:4)
   }
   const data=offline?await offline({restore:slot}):await (await fetch('/play',{method:'POST',

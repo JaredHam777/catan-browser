@@ -30,6 +30,9 @@ struct Trades {
       if(repeats(g,j)){mask.deal[j]=0;rejected++;}
       else mask.kind[Deal]=1;
     }
+    // Neural offers bind only after polling and loop filtering. Leave
+    // every eligible partner selectable, or Cancel alone if none remain.
+    mask.kind[Cancel]=!mask.kind[Deal];
     return rejected;
   }
 };
@@ -45,13 +48,13 @@ extern "C" __global__ void trade_test(Board* b,int* passed){
   for(int j=1;j<=2;j++)for(int r=0;r<5;r++)g.offers[j][r]=-first[r];
   for(int r=0;r<5;r++)g.ask[r]=-first[r];
   g.legal(*b,m);mem.filter(g,m);
-  passed[0]=!m.deal[1]&&m.deal[2]&&m.kind[Deal]&&m.kind[Cancel];
+  passed[0]=!m.deal[1]&&m.deal[2]&&m.kind[Deal]&&!m.kind[Cancel];
   mem.record(g,Deal);g.exchange(1,second);
   for(int r=0;r<5;r++)g.offers[1][r]=-first[r]-second[r];
   for(int r=0;r<5;r++)g.ask[r]=-first[r]-second[r];
   g.legal(*b,m);mem.filter(g,m);
   passed[1]=!m.deal[1]&&!m.kind[Deal]&&m.kind[Cancel];
   mem.record(g,Claim);g.legal(*b,m);mem.filter(g,m);
-  passed[2]=m.deal[1]&&m.kind[Deal];
+  passed[2]=m.deal[1]&&m.kind[Deal]&&!m.kind[Cancel];
 }
 #endif
