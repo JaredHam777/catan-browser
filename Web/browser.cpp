@@ -1,43 +1,56 @@
 #include "snapshot.h"
-#include "../Source/Tide/BoardBalance.h"
+#include "../Training/Table.h"
 #include <optional>
-static std::optional<tide::Match> game;
-static RollLog rolls;
 
-extern "C" {
-void start(int seats,unsigned seed){
- auto& m=game.emplace(seats,seed);
- int tiles[19][6],edges[72][2],materials[19],tokens[19],terrain[19],numbers[19];
- for(int i=0;i<19;i++){
-  auto& h=m.hexes[i];
-  std::copy(h.corners.begin(),h.corners.end(),tiles[i]);
-  materials[i]=h.resource;
-  tokens[i]=h.number;
+static Board layout;
+static std::optional<Table> table;
+static RollLog rolls;
+static Obs obs;
+
+// Derive the policy graph from the same canonical topology used for play.
+static Board makeLayout(){
+ Board b{};
+ tide::Match m;
+ for(auto& row:b.incident)for(int& x:row)x=-1;
+ for(int t=0;t<19;t++){
+  const auto& h=m.hexes[t];
+  b.material[t]=h.resource;
+  b.number[t]=h.number;
+  std::copy(h.corners.begin(),h.corners.end(),b.tiles[t]);
  }
  for(int i=0;i<72;i++){
-  edges[i][0]=m.edges[i].a;
-  edges[i][1]=m.edges[i].b;
+  b.edges[i][0]=m.edges[i].a;
+  b.edges[i][1]=m.edges[i].b;
+  for(int v:b.edges[i])for(int& e:b.incident[v])if(e==-1){e=i;break;}
  }
- tide_map::Score score{};
- tide_map::shuffle(tiles,edges,materials,tokens,seed,terrain,numbers,score);
- for(int i=0;i<19;i++){
-  m.hexes[i].resource=terrain[i];
-  m.hexes[i].number=numbers[i];
- }
- rolls=rollForFirst(m,seed);
+ for(int& p:b.port)p=6;
+ for(auto p:m.ports)for(int v:m.portSites(p))b.port[v]=p.type<0?5:p.type;
+ return b;
+}
+extern "C" {
+void start(int seats,unsigned seed){
+ layout=makeLayout();
+ auto& t=table.emplace(layout,seats,0,seed);
+ t.boardPtr=&layout;
+ rolls=rollForFirst(t.m,seed);
+ t.g.c=t.m.firstSeat;
 }
 int act(int index){
- if(index==-1)return game->apply(game->bot());
- auto moves=game->legal();
- return index>=0 && index<int(moves.size()) && game->apply(moves[index]);
+ if(index==-1)return table->advance({},false);
+ auto moves=table->m.legal();
+ return index>=0 && index<int(moves.size()) && table->advance({},false,&moves[index]);
+}
+const Obs* observation(){
+ auto& t=*table;
+ observe(layout,t.g,t.h,obs,&t.trades);
+ return &obs;
+}
+int decide(int k,int x,int a,int b,int c,int d,int e){
+ if(k==Deal && table->trades.length>=513)return 0;
+ return table->advance({k,x,{a,b,c,d,e}},true);
 }
 int propose(int a,int b,int c,int d,int e){
- tide::Stock terms{a,b,c,d,e},pay{},get{};
- for(int i=0;i<5;i++){
-  pay[i]=std::max(0,-terms[i]);
-  get[i]=std::max(0,terms[i]);
- }
- return game->ask(pay,get);
+ return decide(Ask,-1,a,b,c,d,e);
 }
-const char* snapshot(){return serializeMatch(*game,rolls);}
+const char* snapshot(){return serializeMatch(table->m,rolls);}
 }

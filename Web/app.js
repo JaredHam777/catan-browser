@@ -16,7 +16,7 @@ const resources=['Brick','Lumber','Ore','Grain','Wool']
 const cards=['Knight','Road Building','Year of Plenty','Monopoly','Victory Point']
 const offline=document.documentElement.hasAttribute('data-wasm') ? (await import('./offline.js')).play : null
 const types= ['Human','Heuristic','Neural · 1M','Neural · 10M','Harbor']
-if(offline)types.length=2
+
 const paths=['Settlement','Road','City','Bank','End turn','Roll dice','Buy development','Play','Discard','Move robber','Steal','Take','Offer','Accept','Pass','Deal','Cancel']
 // The terrain provides the lid. A second flat surface under it can fight for depth.
 const hex=new T.CylinderGeometry(50,49.8,5,6,1,true).rotateX(Math.PI/2)
@@ -243,7 +243,7 @@ async function request(payload){
  $('notice').textContent='Thinking…'
  try{
   const response=offline?null:await fetch('/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,version:state?.version})})
-  const data=offline?offline(payload):await response.json()
+  const data=offline?await offline(payload,msg=>{$('notice').textContent=msg}):await response.json()
   if(data.error)throw Error(data.error)
   if(!payload.seats&&!state.roll&&data.roll&&data.die1){
    $('notice').textContent=''
@@ -264,6 +264,13 @@ async function request(payload){
   render()
  }catch(error){
   $('notice').textContent=error.message
+  if(!lobby&&seats[state.actor]){
+   $('notice').textContent=types[seats[state.actor]]+' could not move. '+error.message
+   const retry=document.createElement('button')
+   retry.textContent='Retry AI'
+   retry.onclick=()=>request({})
+   $('notice').append(' ',retry)
+  }
  }finally{busy=false;panel.inert=false;updateTray()}
 }
 function openingResults(){
@@ -292,6 +299,7 @@ function render(){
   <div class="row">${[2,3,4].map(n=>btn(n+' seats','n'+n,n===seats.length)).join('')}</div><hr>
   ${seats.map((id,i)=>`<div class="row">${player(i)} <select aria-label="Player ${i+1}" data-seat="${i}">${types.map((name,j)=>`<option value="${j}" ${id===j?'selected':''}>${name}</option>`).join('')}</select></div>`).join('')}
   <hr><div class="row">${btn('Shuffle map','shuffle')}${btn('Start game','start',true)}</div>
+  ${offline&&seats.some(id=>id>=2)?'<p>Selected AI downloads on its first turn. '+[...new Set(seats)].filter(id=>id>=2).map(id=>types[id]+' · '+[0,0,5,41,36][id]+' MB').join(', ')+'.</p>':''}
   <p>Highest opening roll goes first. Place a settlement and a road, then repeat in reverse order.</p>`
   return
  }
