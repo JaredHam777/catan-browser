@@ -1,7 +1,23 @@
 #pragma once
 #include <sstream>
 #include "../Source/Tide/Match.h"
-inline const char* serializeMatch(const tide::Match& m){
+struct OpeningRoll {int seat,left,right;};
+using RollLog=std::vector<OpeningRoll>;
+inline RollLog rollForFirst(tide::Match& m,unsigned seed){
+ tide::Opening order(m.count());
+ std::mt19937 engine(seed);
+ std::uniform_int_distribution<int> die(1,6);
+ RollLog rolls;
+ int first;
+ do {
+  OpeningRoll r{order.seat,die(engine),die(engine)};
+  rolls.push_back(r);
+  first=order.record(r.left+r.right);
+ } while(first<0);
+ m.setFirstSeat(first);
+ return rolls;
+}
+inline const char* serializeMatch(const tide::Match& m,const RollLog& rolls){
  static std::string result;
 
  std::ostringstream s;
@@ -15,6 +31,9 @@ inline const char* serializeMatch(const tide::Match& m){
  auto number=[&](int i){s<<i;};
  s<<"{\"event\":\""<<m.event<<"\"";
  field("actor",m.actor());field("winner",m.winner);field("round",m.round);
+ field("firstSeat",m.firstSeat);
+ field("setup",m.setup);
+ list("opening",rolls,[&](auto r){s<<'['<<r.seat<<','<<r.left<<','<<r.right<<']';});
  field("robber",m.robber);field("roll",m.roll);field("current",m.current);
  field("canAsk",!m.setup&&m.roll&&!m.forced()&&m.winner<0);
  field("poll",m.polling);field("army",m.army);field("longest",m.longest);

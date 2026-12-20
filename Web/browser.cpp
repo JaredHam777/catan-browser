@@ -2,6 +2,7 @@
 #include "../Source/Tide/BoardBalance.h"
 #include <optional>
 static std::optional<tide::Match> game;
+static RollLog rolls;
 
 extern "C" {
 void start(int seats,unsigned seed){
@@ -23,12 +24,7 @@ void start(int seats,unsigned seed){
   m.hexes[i].resource=terrain[i];
   m.hexes[i].number=numbers[i];
  }
- tide::Opening order(m.count());
- std::mt19937 engine(seed);
- std::uniform_int_distribution<int> die(1,6);
- int first;
- do {first=order.record(die(engine)+die(engine));} while(first<0);
- m.setFirstSeat(first);
+ rolls=rollForFirst(m,seed);
 }
 int act(int index){
  if(index==-1)return game->apply(game->bot());
@@ -43,5 +39,5 @@ int propose(int a,int b,int c,int d,int e){
  }
  return game->ask(pay,get);
 }
-const char* snapshot(){return serializeMatch(*game);}
+const char* snapshot(){return serializeMatch(*game,rolls);}
 }

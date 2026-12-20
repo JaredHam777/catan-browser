@@ -1,10 +1,8 @@
 import * as T from './three.module.js'
 const $ = id=>document.getElementById(id)
 const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),alpha:true,antialias:true})
-const scene=new T.Scene(), camera=new T.OrthographicCamera(-265,265,265,-265,1,1200)
-camera.position.set(0,-180,900)
-camera.lookAt(0,0,0)
-camera.updateMatrixWorld()
+const scene=new T.Scene(), camera=new T.PerspectiveCamera(43,1,.5,5000)
+camera.up.set(0,0,1)
 const sun=new T.DirectionalLight(0xffeed4,2)
 sun.position.set(-300,300,500)
 scene.add(sun,new T.AmbientLight(0xffffff,1.6))
@@ -23,27 +21,74 @@ const hex=new T.CylinderGeometry(49.6,50,5,6).rotateX(Math.PI/2)
 const block=new T.BoxGeometry()
 const roofs=new T.ConeGeometry(10,9,4).rotateY(Math.PI/4).rotateX(Math.PI/2)
 const pawn=new T.SphereGeometry(1,20,12)
-const faces=Array.from({length:6},(_,i)=>{
- const geo=new T.CircleGeometry(48,6,Math.PI/2)
- const uv=geo.attributes.uv
- for(let j=0;j<uv.count;j++)uv.setXY(j,(i%4+uv.getX(j))/4,1-(Math.floor(i/4)+1-uv.getY(j))/4)
- return geo
+const world=landscape(scene,renderer,sun,atlas)
+const board=$('board'), focus=new T.Vector3(),ray=new T.Raycaster()
+let yaw=0,tilt=.52,zoom=1,drag
+function project(e){
+ const v=e.anchor.clone().project(camera)
+ e.hidden=Math.abs(v.z)>1
+ e.style.left=(1+v.x)*50+'%'
+ e.style.top=(1-v.y)*50+'%'
+}
+function update(){
+ const distance=690/Math.min(1,camera.aspect)/zoom
+ camera.position.set(Math.sin(yaw)*Math.sin(tilt),-Math.cos(yaw)*Math.sin(tilt),Math.cos(tilt)).multiplyScalar(distance).add(focus)
+ camera.lookAt(focus)
+ camera.updateMatrixWorld()
+ for(const e of $('labels').children)project(e)
+}
+function groundPoint(e){
+ const b=board.getBoundingClientRect()
+ ray.setFromCamera(new T.Vector2(2*(e.clientX-b.left)/b.width-1,1-2*(e.clientY-b.top)/b.height),camera)
+ return ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,0,1),0),new T.Vector3())
+}
+board.oncontextmenu=e=>e.preventDefault()
+board.onpointerdown=e=>{
+ if(e.button!==2)return
+ board.setPointerCapture(e.pointerId)
+ drag=[e.clientX,e.clientY,yaw,tilt]
+}
+board.onlostpointercapture=()=>drag=null
+board.onpointermove=e=>{
+ if(!drag)return
+ yaw=drag[2]-(e.clientX-drag[0])*.007
+ tilt=T.MathUtils.clamp(drag[3]+(e.clientY-drag[1])*.006,.01,1.28)
+ update()
+}
+board.addEventListener('wheel',e=>{
+ e.preventDefault()
+ const before=groundPoint(e),old=zoom
+ zoom=T.MathUtils.clamp(old*Math.exp(-e.deltaY*(e.deltaMode?.04:.0014)),1,14)
+ update()
+ const after=groundPoint(e)
+ if(zoom>old&&before&&after)focus.add(before.sub(after)).clampLength(0,235)
+ if(zoom<old)focus.multiplyScalar((1-1/zoom)/(1-1/old))
+ update()
+},{passive:false})
+board.ondblclick=e=>{
+ if(e.target.closest('button'))return
+ zoom=1;yaw=0;tilt=.52;focus.set(0,0,0);update()
+}
+renderer.setAnimationLoop(t=>{
+ world.time.value=t*.001
+ renderer.render(scene,camera)
 })
 const materials=new Map()
 function mesh(shape,color,x,y,z,w=1,d=1,h=1){
- if(!materials.has(color))materials.set(color,color==='atlas'?new T.MeshBasicMaterial({map:atlas}):new T.MeshStandardMaterial({color}))
+ if(!materials.has(color))materials.set(color,new T.MeshStandardMaterial({color}))
  const obj=new T.Mesh(shape,materials.get(color))
  obj.position.set(x,-y,z)
  obj.scale.set(w,d,h)
+ obj.castShadow=obj.receiveShadow=true
  group.add(obj)
  return obj
 }
 function label([x,y],css,text,z=6){
- const v=new T.Vector3(x,-y,z).project(camera)
+
  const e=document.createElement(css==='hit'?'button':'span')
  e.className=css
- e.style.left=(1+v.x)*50+'%'
- e.style.top=(1-v.y)*50+'%'
+ e.anchor=new T.Vector3(x,-y,z)
+ project(e)
  e.textContent=text
  $('labels').append(e)
  return e
@@ -53,9 +98,10 @@ function draw(active){
  $('labels').replaceChildren()
  const {sites,edges,tiles,ports,robber}=state
  const mid=([a,b])=>[0,1].map(i=>(sites[a][i]+sites[b][i])/2)
+ world.build(tiles)
  tiles.forEach(([x,y,r,n],i)=>{
   mesh(hex,0xeab970,x,y,0)
-  mesh(faces[r],'atlas',x,y,2.6)
+
   if(n){
    const token=label([x,y],'token',n)
    token.dataset.pips='•'.repeat(6-Math.abs(7-n))
@@ -100,7 +146,10 @@ function draw(active){
 }
 new ResizeObserver(()=>{
  const width=$('board').clientWidth
- renderer.setSize(width* Math.min(devicePixelRatio,2),width*Math.min(devicePixelRatio,2),false)
+ renderer.setSize(width,board.clientHeight,false)
+ camera.aspect=width/board.clientHeight
+ camera.updateProjectionMatrix()
+ update()
  renderer.render(scene,camera)
 }).observe($('board'))
 
@@ -136,6 +185,18 @@ async function request(payload){
   $('notice').textContent=error.message
  }finally{busy=false;panel.inert=false}
 }
+function openingResults(){
+ if(!state.opening)return ''
+ const rounds=[]
+ let previous=-1
+ for(const [seat,a,b] of state.opening){
+  if(seat<=previous||!rounds.length)rounds.push([])
+  rounds.at(-1).push(`<span>${player(seat)} &nbsp;${a} + ${b} = <strong>${a+b}</strong></span>`)
+  previous=seat
+ }
+ const rows=rounds.map((rolls,i)=>`<small>${i?'Tie-break '+i:'Opening rolls'}</small><div class="row">${rolls.join('')}</div>`).join('')
+ return `<details id="opening" ${state.setup?'open':''}><summary>Player ${state.firstSeat+1} won the opening roll</summary>${rows}</details>`
+}
 function render(){
  clearTimeout(timer)
  const {actor,players,moves,winner,roll}=state
@@ -145,7 +206,7 @@ function render(){
  $('round').textContent=lobby?'Local table':`Round ${state.round}  ·  Dice ${roll||'–'}`
  $('hint').textContent=lobby?'Choose your seats':paused?'Paused':winner>=0?'Match complete':`Player ${actor+1} · ${human?'Your move':types[seats[actor]]}`
  if(lobby){
-  panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p>Play together on one screen or watch the AI compete.</p>
+  panel.innerHTML=`<small>Local game</small><h1>Set the table</h1><p>Right-drag to orbit. Scroll over a tile to zoom. Double-click open water or terrain to reset.</p>
   <div class="row">${[2,3,4].map(n=>btn(n+' seats','n'+n,n===seats.length)).join('')}</div><hr>
   ${seats.map((id,i)=>`<div class="row">${player(i)} <select aria-label="Player ${i+1}" data-seat="${i}">${types.map((name,j)=>`<option value="${j}" ${id===j?'selected':''}>${name}</option>`).join('')}</select></div>`).join('')}
   <hr><div class="row">${btn('Shuffle map','shuffle')}${btn('Start game','start',true)}</div>
@@ -156,7 +217,7 @@ function render(){
  let html=`<small>${winner>=0?'Final score':paused?'Paused':'At the table'}</small>
  <h2>${winner>=0?'Player '+(winner+1)+' wins':player(actor)+' · '+types[seats[actor]]}</h2>
  ${players.map((q,i)=>`<div class="row">${player(i)} <span style="flex:1">${q.road} road ${state.longest===i?'★':''} · ${q.army} knights ${state.army===i?'★':''}</span><strong>${q.points-(winner>=0||i===actor?q.dev[4]:0)} VP</strong></div>`).join('')}
- <hr><p>${state.event}</p>`
+ <hr>${openingResults()}<p>${state.event}</p>`
  if(live&&human){
   html+=`<small>Your hand</small><div>${hand(p)}</div>`
   if(state.poll)html+=`<p>P${state.current+1} offers ${goods(state.give)} for ${goods(state.take)}.</p>`
@@ -181,7 +242,8 @@ function render(){
   html+=`<details><summary>Costs and supply</summary><p>Road · brick, lumber<br>Settlement · brick, lumber, grain, wool<br>City · 3 ore, 2 grain<br>Development · ore, grain, wool</p>Bank · ${goods(state.bank)}<p>${state.deck} cards left</p></details>`
  }else if(live){
   html+='<p>Choosing a move…</p>'
-  timer=setTimeout(()=>request({}),400)
+  const firstPlacement=state.setup&&players.every(q=>q.points===0)
+  timer=setTimeout(()=>request({}),firstPlacement?3000:400)
  }
  panel.innerHTML=html+'<hr><div class="row">'+(winner<0?btn(paused?'Resume':'Pause','pause'):'')+(!live?btn('New game','new'):'')+'</div>'
 }
@@ -212,3 +274,184 @@ document.onkeydown=e=>{
 }
 request({seats})
 
+
+function landscape(scene,renderer,sun,atlas){
+ const time={value:0}, centers={value:Array.from({length:19},()=>new T.Vector2())}
+ renderer.shadowMap.enabled=true
+ renderer.shadowMap.autoUpdate=false
+ sun.castShadow=true
+ sun.shadow.mapSize.set(2048,2048)
+ Object.assign(sun.shadow.camera,{left:-260,right:260,top:260,bottom:-260,far:1100})
+ sun.shadow.camera.updateProjectionMatrix()
+ sun.shadow.normalBias=.22
+ const sea=new T.Mesh(new T.PlaneGeometry(12000,12000),new T.ShaderMaterial({
+ uniforms:{time,centers},
+ vertexShader:`
+ varying vec3 p;
+ void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+ fragmentShader:`
+ varying vec3 p;
+ uniform float time;
+ uniform vec2 centers[19];
+ float hash(vec2 q){vec3 a=fract(q.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+ float noise(vec2 q){
+ vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+ void main(){
+ vec2 q=p.xy;
+ float d=1000.;
+ for(int i=0;i<19;i++){
+ vec2 a=abs(q-centers[i]);
+ d=min(d,max(a.x,dot(a,vec2(.5,.8660254)))-43.3);}
+ float t=time*.65;
+ float h=0.,amp=1.;
+ vec2 u=q*vec2(.057,.12);
+ for(int i=0;i<5;i++){
+ h+=amp*noise(u+vec2(t,-.55*t));
+ u=mat2(1.78,1.03,-1.03,1.78)*u;
+ amp*=.51;t*=-1.24;}
+ vec3 v=normalize(cameraPosition-p);
+ vec2 slope=vec2(dFdx(h),dFdy(h));
+ vec3 dx=dFdx(p),dy=dFdy(p);
+ vec3 n=normalize(cross(dx+vec3(0,0,slope.x*1.65),dy+vec3(0,0,slope.y*1.65)));
+ float f=pow(1.-max(0.,dot(n,v)),4.);
+ float glint=max(0.,dot(reflect(-v,n),normalize(vec3(-.5,.6,.75))));
+ float beach=d+5.*(h-1.);
+ vec3 c=mix(vec3(.038,.52,.46),vec3(.003,.083,.16),smoothstep(0.,58.,beach));
+ c*=.56+.48*h;
+ c=mix(c,vec3(.58,.81,.97),.055+f*.85);
+ c+=vec3(1.,.94,.78)*(pow(glint,120.)*2.+pow(glint,12.)*.15);
+ float foam=1.-smoothstep(.2,2.7,abs(beach-1.5-sin(time+q.x*.14)));
+ c=mix(c,vec3(.85,1.,.96),foam*smoothstep(.45,1.22,h));
+ gl_FragColor=vec4(c,1.);
+ #include <colorspace_fragment>
+ }`
+ }))
+ sea.position.z=-2
+ scene.add(sea)
+ const land=new T.Group()
+ scene.add(land)
+ const ground=new T.MeshStandardMaterial({vertexColors:true,map:atlas})
+ ground.onBeforeCompile=s=>s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',
+ 'diffuseColor.rgb *= .73 + texture2D(map,vMapUv).rgb * 1.35;')
+ const solid=new T.MeshStandardMaterial(),wind=solid.clone()
+ wind.onBeforeCompile=s=>{
+  s.uniforms.clockTime=time
+  s.vertexShader='uniform float clockTime;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+  #include <begin_vertex>
+  vec3 w=(instanceMatrix*vec4(position,1.)).xyz;
+  float t=clockTime-w.x*.031-w.y*.013;
+  float gust=smoothstep(.25,.97,sin(t*.84));
+  float bend=(.025+gust*(.19+.064*sin(t*5.+w.y)))*(position.z+.5);
+  vec2 axis=normalize(instanceMatrix[0].xy);
+  transformed.xy+=bend*vec2(axis.x/length(instanceMatrix[0].xy),-axis.y/length(instanceMatrix[1].xy))*instanceMatrix[2].z;
+  `)
+ }
+ const shapes={
+  rock:new T.DodecahedronGeometry(.5),ball:new T.IcosahedronGeometry(.5,1),
+  box:new T.BoxGeometry(),pine:new T.ConeGeometry(.5,1,11,1,true).rotateX(Math.PI/2),
+  blade:new T.ConeGeometry(.5,1,3,1,true).rotateX(Math.PI/2)
+ }
+ const dummy=new T.Object3D()
+ let key
+ function build(tiles){
+  renderer.shadowMap.needsUpdate=true
+  const next=JSON.stringify(tiles.map(a=>a.slice(0,3)))
+  if(key===next)return
+  key=next
+  for(const o of land.children)if(o.isInstancedMesh)o.dispose();else o.geometry.dispose()
+  land.clear()
+  let seed=42
+  const rand=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296
+  const batches={},pos=[],uv=[],rgb=[],indices=[]
+  tiles.forEach(([cx,cy,r],id)=>{
+   cy=-cy
+   centers.value[id].set(cx,cy)
+   const edge=(x,y)=>43.3-Math.max(Math.abs(x),.5*Math.abs(x)+.8660254*Math.abs(y))
+   const clamp=a=>Math.max(0,Math.min(1,a))
+   function height(x,y){
+    const e=edge(x,y),a=x+Math.sin(y*.24+id)*1.4,b=y+Math.cos(x*.35)*1.2
+    const rough=Math.sin(x*.79+y*.42)*Math.cos(y*.81)+.45*Math.sin(x*2.1-y)
+    let h=1.6+Math.sin(x*.13+id)*Math.sin(y*.12)*1.4+.24*rough
+    if(r===2){
+     h=Math.max(0,34-1.21*Math.hypot(a+7,b-6),25-1.08*Math.hypot(a-15,b+6),19-Math.hypot(a+17,b+14))
+     h+=Math.min(1,h*.2)*(rough*2.4+2*Math.sin(a*.43+b*.26))
+    }
+    if(r===0)h=.3+3.25*Math.floor(Math.min(4,Math.max(0,(Math.hypot(a,b)-6)/6)))*clamp((b+24)/13)+rough*.42
+    if(r===5)h=3+2.7*Math.sin(x*.21+Math.sin(y*.13)+y*.1)
+    return 2.5+clamp((e-2)/10)*h
+   }
+   const palette=[0xb45530,0x668038,0x737785,0xe3a539,0x84b63c,0xefba69]
+   const N=48
+   for(let side=0;side<6;side++){
+    const theta=side*Math.PI/3
+    let last
+    for(let i=0;i<=N;i++){
+     const start=pos.length/3
+     for(let j=0;j<=i;j++){
+      const x=50*((i-j)*Math.sin(theta)+j*Math.sin(theta+Math.PI/3))/N
+      const y=50*((i-j)*Math.cos(theta)+j*Math.cos(theta+Math.PI/3))/N
+      const z=height(x,y),e=edge(x,y)
+      pos.push(cx+x,cy+y,z)
+      uv.push((r%4+.5+x/100)/4,1-(Math.floor(r/4)+.5-y/100)/4)
+      const c=new T.Color(e<1?0xcfad74:r===2&&z>23+Math.sin(x)*3?0xf5faff:r===0&&z<4?0xd58f57:palette[r])
+      rgb.push(...c.multiplyScalar(.83+rand()*.32).toArray())
+      if(j){
+       indices.push(last+j-1,start+j,start+j-1)
+       if(j<i)indices.push(last+j-1,last+j,start+j)
+      }
+     }
+     last=start
+    }
+   }
+   function put(type,color,x,y,z,w,d,h,angle=0){
+    dummy.position.set(cx+x,cy+y,z)
+    dummy.rotation.set(0,0,angle)
+    dummy.scale.set(w,d,h)
+    dummy.updateMatrix()
+    ;(batches[type]??=[]).push([dummy.matrix.clone(),new T.Color(color).multiplyScalar(.84+.28*rand())])
+   }
+   for(let i=0;i<[180,160,180,4600,3300,32][r];i++){
+    const x=rand()*86-43,y=rand()*100-50
+    if(edge(x,y)<5||Math.hypot(x-21,y)<6)continue
+    const z=height(x,y),s=rand(),a=rand()*6.28
+    if(r===1){
+     const h=8+s*14
+     put('box',0x634227,x,y,z+h*.2,.82,.82,h*.55)
+     for(let k=0;k<4;k++){
+      const w=h*(.46-k*.075)
+      put('pine',[0x17472c,0x245c32,0x397839,0x639137][k],x,y,z+h*(.42+k*.135),w,w,h*.39,a+k)
+     }
+    }else if(r===3||r===4){
+     if(r===3&&Math.cos(x*.91+y*.27)<-.68)continue
+     const h=r===3?3+s*2:.7+s*1.8
+     put('blade',r===3?s>.5?0xffd35b:0xd09220:s>.5?0xa4c836:0x578c22,x,y,z+h*.39,.72,.72,h,a)
+    }else{
+     const w=1+s**3*5
+     put('rock',r===2?0x646575:r===0?0x984322:0xc68442,x,y,z,w,w*.86,w*.73,a)
+    }
+   }
+   if(r===4)for(let i=0;i<9;i++){
+    const a=i*2.4,x=Math.cos(a)*(14+rand()*16),y=Math.sin(a)*(14+rand()*16),z=height(x,y),dir=rand()*6.28
+    const part=(type,c,u,v,l,w,d,h)=>put(type,c,x+u*Math.cos(dir)-v*Math.sin(dir),y+v*Math.cos(dir)+u*Math.sin(dir),z+l,w,d,h,dir)
+    for(const u of [-1,1])for(const v of [-.64,.64])part('box',0x372924,u,v,.74,.39,.39,1.94)
+    part('ball',0xfff5de,0,0,2,4.3,2.9,2.9)
+    part('ball',0x392e28,1.94,0,2.07,1.8,1.56,1.84)
+    part('ball',0xffefd7,1.74,0,2.86,1.5,1.7,.74)
+    for(const v of [-1,1])part('rock',0x463630,1.82,v,2.43,.63,1,.44)
+   }
+  })
+  const geo=new T.BufferGeometry()
+  for(const [name,data,size] of [['position',pos,3],['uv',uv,2],['color',rgb,3]])geo.setAttribute(name,new T.Float32BufferAttribute(data,size))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  land.add(new T.Mesh(geo,ground))
+  for(const [type,list] of Object.entries(batches)){
+   const obj=new T.InstancedMesh(shapes[type],['pine','blade'].includes(type)?wind:solid,list.length)
+   list.forEach(([m,c],i)=>{obj.setMatrixAt(i,m);obj.setColorAt(i,c)})
+   land.add(obj)
+  }
+  for(const o of land.children)o.castShadow=o.receiveShadow=true
+ }
+ return {build,time}
+}
