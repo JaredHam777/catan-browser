@@ -47,6 +47,14 @@ try{
  await page.waitForSelector('.seatChoice')
  await page.locator('select').first().selectOption('1')
  await tap('start')
+ // Either player can win the opening roll. Finish the human placement if first.
+ await page.waitForSelector('[data-mode=waiting] #mobileStatus,[data-mode=actions] .hit')
+ if(await page.locator('body[data-mode=actions]').count()){
+  for(let i=0;i<2;i++){
+   await ready()
+   await page.locator('.hit').first().tap()
+  }
+ }
  await page.waitForSelector('[data-mode=waiting] #mobileStatus')
  assert.ok(await page.locator('#panel').isHidden())
  await page.waitForSelector('[data-mode=actions] #drawerToggle[aria-expanded=true]')
