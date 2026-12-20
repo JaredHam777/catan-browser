@@ -34,6 +34,10 @@ jobs:
           cp Web/node_modules/cannon-es/LICENSE site/cannon-license.txt
           cp Content/Atlas.png site/atlas.png
           cp Content/Hand.png site/hand.png
+          # Each fresh HTML document loads one matching set of game modules.
+          sed -i "s|./app.js\"|./app.js?v=$GITHUB_SHA\"|" site/index.html
+          sed -i -E "s@'[.]/(dice|offline|engine)[.]js'@'./\1.js?v=$GITHUB_SHA'@g" site/app.js site/offline.js
+          sed -i "s|engine[.]wasm|engine.wasm?v=$GITHUB_SHA|g" site/engine.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
