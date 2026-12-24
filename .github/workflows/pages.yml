@@ -35,7 +35,7 @@ jobs:
           cp Web/node_modules/onnxruntime-web/dist/{ort.wasm.min.mjs,ort-wasm-simd-threaded.mjs,ort-wasm-simd-threaded.wasm} site/
           mkdir site/audio
           cp Content/Audio/*.wav site/audio/
-          cp Web/{app,offline,turn}.js Web/node_modules/three/build/three.{module,core}.js site/
+          cp Web/{app,offline,turn,luck}.js Web/node_modules/three/build/three.{module,core}.js site/
           cp Web/node_modules/three/LICENSE site/three-license.txt
           cp Web/dice.js Web/node_modules/cannon-es/dist/cannon-es.js site/
           cp Web/node_modules/cannon-es/LICENSE site/cannon-license.txt

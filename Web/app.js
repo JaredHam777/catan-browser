@@ -1,3 +1,5 @@
+import {autoPass,record,sitesFor,detail,dashboard} from './luck.js'
+let log={starts:{},rolls:[]}
 import {tabletop,balance} from './tabletop.js'
 import {playedCards,restoreCards,homes,positionHomes,hand,menu,menuAction,offers,resetTurn,building,cue,feedback} from './turn.js'
 import * as T from './three.module.js'
@@ -277,7 +279,7 @@ function makeDock(){
 }
 function label([x,y],css,text,z=6){
 
- const e=document.createElement(css==='hit'?'button':'span')
+ const e=document.createElement(css==='hit'||css==='inspect'?'button':'span')
  e.className=css
  e.anchor=new T.Vector3(x,-y,z)
  project(e)
@@ -318,6 +320,18 @@ function draw(active){
  }
  drawPieces(group,state,seats,colors,!lobby&&state.winner<0)
  renderer.shadowMap.needsUpdate=true
+ const placing=active&&(building>=0||state.setup||state.freeRoads||state.moves.some(([k])=>k===9))
+ if(!lobby&&!placing)for(const site of sitesFor(state,log)){
+  const e=label(sites[site.i],'inspect','',site.level===2?14:9)
+  e.title='View P'+(site.owner+1)+' site luck'
+  e.setAttribute('aria-label',e.title)
+  e.onclick=()=>{
+   if(busy)return
+   clearTimeout(timer)
+   $('siteStats').innerHTML=detail(site,log,resources,player)
+   $('siteDialog').showModal()
+  }
+ }
  if(active)state.moves.forEach(([k,i],index)=>{
   if(![0,1,2,9].includes(k))return
   if(state.moves.some(([kind])=>kind===4)&&k!==building)return
@@ -412,12 +426,12 @@ async function request(payload){
    $('notice').textContent=''
    await animateRoll('Player '+(state.actor+1),[data.die1,data.die2])
    frequencies[data.roll-2]++
-   if(settings.open)showDistribution()
+   log.rolls.push(data.roll)
   }
   if(payload.seats||state.current!==data.current)declines.clear()
   if(payload.seats){
    frequencies.fill(0)
-   if(settings.open)showDistribution()
+   log={starts:{},rolls:[]}
    homes(data,colors,true)
    diceTable.reset()
    $('diceResult').textContent='Ready to roll'
@@ -439,6 +453,8 @@ async function request(payload){
   if(payload.seats)actions=[]
   else actions.push(data.command)
   state=data
+  record(log,state)
+  if(settings.open)showDistribution()
   $('notice').textContent=''
   if(payload.replay)await startGame()
   else render()
@@ -499,6 +515,13 @@ function render(){
  const {actor,players,moves,winner,roll}=state
  const human=!seats[actor]
  const live=!lobby&&!paused&&winner<0
+ const pass=live&&human?autoPass(state):-1
+ if(pass>=0){
+  panel.replaceChildren()
+  $('mobileStatus').textContent=drawer.textContent='Continuing turn'
+  if(!settings.open)timer=setTimeout(()=>request({index:pass}),0)
+  return
+ }
  const local=seats.indexOf(0)
  const viewer=human?actor:local===seats.lastIndexOf(0)?local:-1
  hand(state,live?viewer:-1,request)
@@ -602,7 +625,10 @@ panel.onclick=e=>{
 }
 const settings=$('settings')
 const frequencies=Array(11).fill(0)
+$('siteDialog').onclose=()=>{if(!busy)render()}
+$('siteDialog').onclick=e=>{if(e.target===$('siteDialog'))e.target.close()}
 function showDistribution(){
+ $('favorability').innerHTML=state&&!lobby?dashboard(state,log,colors,player):''
  const total=frequencies.reduce((sum,n)=>sum+n,0)
  $('rollTotal').textContent=total+' turn roll'+(total===1?'':'s')
  const actual=frequencies.map(n=>100*n/(total||1))
@@ -631,6 +657,9 @@ function validSave(s){
  return s?.format===1&&s.engine===(offline?'wasm':'native')&&count(s.seed)&&s.seed<=4294967295&&
   Array.isArray(s.players)&&s.players.length>=2&&s.players.length<=4&&s.players.every(n=>count(n)&&n<6)&&
   list(s.colors,4,c=>palette.includes(c))&&new Set(s.colors).size===4&&
+  (s.log===undefined||(Array.isArray(s.log?.rolls)&&s.log.rolls.length<=s.actions.length&&
+   s.log.rolls.every(n=>count(n)&&n>=2&&n<=12)&&s.log.starts&&typeof s.log.starts==='object'&&
+   Object.values(s.log.starts).every(n=>count(n)&&n<=s.log.rolls.length)))&&
   list(s.frequencies,11,count)&&list(s.history,s.players.length,a=>Array.isArray(a)&&a.length<=25&&a.every(i=>count(i)&&i>=5&&i<=8))&&
   Array.isArray(s.declines)&&s.declines.every(seat)&&Array.isArray(s.actions)&&s.actions.length<=50000&&
   typeof s.expected==='string'&&count(s.savedAt)
@@ -658,7 +687,7 @@ $('saveMatch').onclick=()=>{
   if(localStorage.getItem(saveKey)&&!confirm('Replace your saved game with this match?'))return
   const {version,seats:players,seed,command,...position}=state
   const slot={format:1,engine:offline?'wasm':'native',savedAt:Date.now(),seed,players,actions,
-   expected:JSON.stringify(position),colors,fast,frequencies,history:playedCards(),declines:[...declines]}
+   expected:JSON.stringify(position),colors,fast,frequencies,log,history:playedCards(),declines:[...declines]}
   if(!validSave(slot))throw Error('This match cannot be saved. Reload the latest game version.')
   localStorage.setItem(saveKey,JSON.stringify(slot))
   refreshSave('Game saved in this browser · '+new Date(slot.savedAt).toLocaleTimeString())
@@ -682,6 +711,8 @@ $('loadMatch').onclick=async()=>{
   state=data
   seats=slot.players
   actions=slot.actions
+  log=slot.log??{starts:{},rolls:[],partial:true}
+  record(log,state)
   colors.splice(0,4,...slot.colors)
   fast=Boolean(slot.fast)
   frequencies.splice(0,11,...slot.frequencies)
@@ -720,7 +751,7 @@ settings.onclick=e=>{
 }
 
 document.onkeydown=e=>{
- if(settings.open)return
+ if(settings.open||$('siteDialog').open)return
  if(e.key==='Escape'&&!lobby&&!busy&&state.winner<0){if(confirmEnd)confirmEnd=false;else paused=!paused;render()}
 }
 request({seats})

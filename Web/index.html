@@ -275,6 +275,21 @@ header{display:flex;align-items:center;justify-content:space-between;padding:9px
  #viewMode button,#resetView,#mobilePause{padding:7px 5px}
  header{padding:3px 4px}
 }
+
+#labels .inspect{background:transparent;border:0;box-shadow:none;padding:0;width:clamp(24px,4cqmin,44px);aspect-ratio:1;border-radius:50%;cursor:help}
+#labels .inspect:hover,#labels .inspect:focus-visible{outline:2px solid #ffda94}
+#siteDialog{color:#fff1d4;background:#102c34;border:1px solid #517478;border-radius:18px;padding:0;width:min(94vw,490px)}
+#siteDialog::backdrop{background:#03151fbb}
+#siteDialog form{padding:clamp(12px,4vw,24px)}
+#siteDialog button{float:right}
+#siteDialog h2{margin:0;font-size:20px}
+.luck table{width:100%;border-collapse:collapse;text-align:right;font-size:clamp(12px,3.4vw,15px);font-variant-numeric:tabular-nums}
+.luck td,.luck th{padding:8px 0;border-bottom:1px solid #315059}
+.luck th:first-child{text-align:left}
+.luck td:last-child{color:#ffda94}
+.luck small{display:block;color:#bbd7d7;font-size:95%}
+.luck p{color:#bbd7d7;font-size:14px}
+.luck svg{display:block;width:100%;margin-top:14px}
 </style>
 <main>
 <div id="board"><canvas></canvas><div id="labels"></div></div>
@@ -304,6 +319,9 @@ header{display:flex;align-items:center;justify-content:space-between;padding:9px
  </section>
  <div id="controls"><button id="drawerToggle" aria-controls="panel" aria-expanded="false"></button><div id="mobileStatus" role="status"></div><div id="panel">Loading the table…</div><p id="notice"></p></div>
 </aside>
+<dialog id="siteDialog" aria-label="Site statistics">
+ <form method="dialog"><button aria-label="Close statistics">×</button><div class="luck" id="siteStats"></div></form>
+</dialog>
 <dialog id="settings" aria-labelledby="settingsTitle">
  <section>
   <div class="settingRow"><h1 id="settingsTitle">Settings</h1><button id="closeSettings" aria-label="Close settings">×</button></div>
@@ -316,7 +334,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:9px
   <div class="settingRow"><h2>Dice distribution</h2><span id="rollTotal"></span></div>
   <div class="legend"><span>This match</span><span>Expected for two dice</span></div>
   <div id="distribution"></div>
-  <p id="rollNote"></p>
+  <p id="rollNote"></p><div class="luck" id="favorability"></div>
  </section>
 </dialog>
 <script type="module" src="./app.js"></script>
