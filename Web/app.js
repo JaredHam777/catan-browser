@@ -179,7 +179,7 @@ renderer.setAnimationLoop(t=>{
   update()
  }
  world.time.value=t*.001
- if(!flat)world.animate(t*.001)
+ if(!flat){world.animate(t*.001);drawPieces.animate(t*.001,camera)}
  renderer.render(scene,camera)
 })
 const materials=new Map()
@@ -299,7 +299,7 @@ function draw(active,stateSnapshot=state){
  const {sites,edges,tiles,ports}=state
  const mid=([a,b])=>[0,1].map(i=>(sites[a][i]+sites[b][i])/2)
  world.build(tiles)
- if(!flat)world.grade(sites,edges)
+ if(!flat)world.grade(sites,edges,drawPieces.plan(state,colors))
  tiles.forEach(([x,y,r,n],i)=>{
   mesh(hex,0x675e54,x,y,0)
 
@@ -325,7 +325,7 @@ function draw(active,stateSnapshot=state){
   tag.shore=new T.Vector3(x,-y,4)
   project(tag)
  }
- drawPieces(group,state,seats,colors,!lobby&&state.winner<0,!flat)
+ drawPieces(group,state,seats,colors,!lobby&&state.winner<0,!flat,docks)
  renderer.shadowMap.needsUpdate=true
  const placing=active&&(building>=0||state.setup||state.freeRoads||state.moves.some(([k])=>k===9))
  if(!lobby&&!placing)for(const site of sitesFor(state,log)){
@@ -487,6 +487,7 @@ async function boardShot(before,after){
     offset.set(29-18*t,50,24)
    }else{
     build.step(progress)
+    if(edge>=0||site>=0)drawPieces.buildProgress(site,progress,site>=0&&before.sites[site][3]===0)
     if(edge>=0){
      aim.add(new T.Vector3(28*(progress-.5),0,0).applyAxisAngle(camera.up,angle))
      offset.set(21,-32,41)
@@ -513,6 +514,7 @@ async function boardShot(before,after){
  }finally{
   soundtrack.abort()
   build?.finish()
+  if(site>=0||edge>=0)drawPieces.buildProgress(site,1)
   ship?.removeFromParent()
   if(wake){
    wake.removeFromParent()
@@ -995,7 +997,7 @@ async function landscape(scene,renderer,sun){
  function clearance(x,y){
   return pixels?pixels[4*(Math.floor(512+y*2)*1024+Math.floor(512+x*2))]/255:0
  }
- function grade(sites,edges){
+ function grade(sites,edges,yards){
   const signature=JSON.stringify([sites,edges])
   if(signature===grading)return
   grading=signature
@@ -1017,9 +1019,76 @@ async function landscape(scene,renderer,sun){
    ctx.arc(512+2*x,512-2*y,l===2?25:21,0,2*Math.PI)
    ctx.fill()
   }
+  for(const yard of yards){
+   ctx.beginPath()
+   ctx.lineWidth=8.5
+   ctx.moveTo(512+2*yard.sx,512+2*yard.sy)
+   ctx.lineTo(512+2*yard.x,512+2*yard.y)
+   ctx.stroke()
+   ctx.save()
+   ctx.translate(512+2*yard.x,512+2*yard.y)
+   ctx.rotate(yard.angle)
+   ctx.beginPath()
+   ctx.roundRect(-16,-15,32,32,7)
+   ctx.fill()
+   ctx.restore()
+  }
   ctx.filter='none'
+  // Preserve red as the grading mask. Multiply green to encode broad contact
+  // shadows under structural footprints, including small props between texels.
+  ctx.save()
+  ctx.globalCompositeOperation='multiply'
+  function shade(x,y,w,h,strength){
+   ctx.save()
+   ctx.translate(x,y)
+   ctx.scale(w,h)
+   const ink=ctx.createRadialGradient(0,0,.04,0,0,1)
+   ink.addColorStop(0,'rgba(255,0,0,'+strength+')')
+   ink.addColorStop(.59,'rgba(255,0,0,'+strength*.72+')')
+   ink.addColorStop(1,'rgba(255,0,0,0)')
+   ctx.fillStyle=ink
+   ctx.fillRect(-1,-1,2,2)
+   ctx.restore()
+  }
+  ctx.translate(512,512)
+  ctx.scale(2,2)
+  for(const [x,y,p,level] of sites)if(p>=0)shade(x,-y,level===2?11.4:8.2,level===2?11.4:8.2,.87)
+  const footprints=[
+   [[0,3,8,3.9],[-3.51,-2,2.31,2.42],[3.8,-.52,2.69,1.81]],
+   [[-2.62,-1.3,4.42,2.79],[1.41,3.1,4.4,2.84],[2,-2,1.21,1.12]],
+   [[0,3,7.7,3.79],[0,-2,2.31,6.4],[4,-1,2.14,2.58],[-3.68,0,2.11,1.75]],
+   [[.69,3.18,4.41,2.88],[-3,-2.44,2.56,1.65],[3.49,-2,1.76,2.34]],
+   [[-.91,-2,2.71,1.19],[2,2.21,3.16,2.23]]
+  ]
+  for(const yard of yards){
+   ctx.save()
+   ctx.translate(yard.x,yard.y)
+   ctx.rotate(yard.angle)
+   for(const shape of footprints[yard.r])shade(...shape,.91)
+   ctx.restore()
+  }
+  ctx.restore()
   cut.needsUpdate=true
   pixels=ctx.getImageData(0,0,1024,1024).data
+  // Borrow a grazing sheep from the same hex for each active loom.
+  for(const s of flock)if(s.fold){
+   s.fold=null
+   s.pos.copy(s.home)
+   s.end=0
+  }
+  for(const yard of yards)if(yard.r===4){
+   let closest,dist=Infinity
+   for(const s of flock){
+    if(s.fold||Math.hypot(s.cluster.x-yard.tx,s.cluster.y-yard.ty)>1)continue
+    const d=Math.hypot(s.home.x-yard.x,s.home.y-yard.y)
+    if(d<dist){dist=d;closest=s}
+   }
+   if(closest){
+    closest.fold=yard
+    closest.walk=false
+    closest.pos.set(2.64,-1.39,0).applyQuaternion(yard.group.quaternion).add(yard.group.position)
+   }
+  }
   const {position,color}=surface.attributes
   for(let i=0;i<position.count;i++){
    const k=clearance(position.getX(i),position.getY(i))
@@ -1034,7 +1103,14 @@ async function landscape(scene,renderer,sun){
    m.array.set(base)
    for(let i=0;i<m.count;i++){
     const j=i*16
-    if(clearance(base[j+12],base[j+13])>(obj.userData.tuft ? .49 : .075))m.array[j+14]=-80
+    const x=base[j+12],y=base[j+13],k=clearance(x,y)
+    if(k>.06)m.array[j+14]=-80
+    else if(obj.userData.tuft){
+     // Trim whole patches at the boundary before the blades reach the track.
+     const fringe=Math.max(clearance(x-2,y),clearance(x+2,y),clearance(x,y-2),clearance(x,y+2))
+     const scale=1-.78*T.MathUtils.smoothstep(fringe,0,.51)
+     for(const l of [0,1,4,5,10])m.array[j+l]*=scale
+    }
    }
    m.needsUpdate=true
   }
@@ -1059,7 +1135,10 @@ async function landscape(scene,renderer,sun){
    if(Math.abs(u)>48||Math.abs(v)>53)continue
    for(const [dx,dy] of [[0,0],[2,0],[-2,0],[0,2],[0,-2]]){
     const e=tile.edge(u+dx,v+dy)
-    if(e>0)z=Math.max(z,tile.height(u+dx,v+dy,true)*T.MathUtils.smoothstep(e,0,2))
+    if(e>0){
+     const weight=T.MathUtils.smoothstep(clearance(x+dx*tile.cos-dy*tile.sin,y+dx*tile.sin+dy*tile.cos),0,.68)
+     z=Math.max(z,T.MathUtils.lerp(tile.height(u+dx,v+dy,true),2.5,weight)*T.MathUtils.smoothstep(e,0,2))
+    }
    }
   }
   return z
@@ -1190,10 +1269,11 @@ async function landscape(scene,renderer,sun){
      #include <alphamap_fragment>
      vec3 dirt=texture2D(gravel,siteXY/8.).rgb;
      float speck=texture2D(gravel,siteXY/2.75).r;
-     float cover=texture2D(bedMask,.5+siteXY/512.).r;
+     vec2 grading=texture2D(bedMask,.5+siteXY/512.).rg;
+     float cover=grading.x;
      float grit=smoothstep(.015,.91,cover*(.9+speck)+(.39-dirt.r)*min(cover*4.,1.));
      vec3 shoulder=dirt*vec3(.81,.63,.46)*(.72+.63*speck);
-     diffuseColor.rgb=mix(diffuseColor.rgb,shoulder,grit);
+     diffuseColor.rgb=mix(diffuseColor.rgb,shoulder,grit)*(1.-.71*(cover-grading.y));
     `)
   }
  }
@@ -1577,13 +1657,18 @@ async function landscape(scene,renderer,sun){
   if(wings)wings.needsUpdate=true
   for(const s of flock){
    const {home,pos,size,cluster,i,gait,meshes}=s
-   if(t>=s.end){
+   if(!s.fold&&t>=s.end){
     s.walk=!s.walk
     s.start=t
     if(s.walk){
      const a=Math.random()*6.28,r=2+Math.random()*5
      s.from=pos.clone()
      s.target=home.clone().add(new T.Vector3(r*Math.cos(a),r*Math.sin(a),0))
+     if(clearance(s.target.x,s.target.y)>.02||clearance((s.target.x+pos.x)/2,(s.target.y+pos.y)/2)>.02){
+      s.walk=false
+      s.end=t+1
+      continue
+     }
      s.heading=Math.atan2(s.target.y-pos.y,s.target.x-pos.x)+Math.PI/2
      s.oldAngle=s.angle
      s.end=t+1+s.target.distanceTo(pos)/2.6
@@ -1598,8 +1683,13 @@ async function landscape(scene,renderer,sun){
    const x=pos.x-cluster.x,y=pos.y-cluster.y,c=Math.cos(cluster.turn),b=Math.sin(cluster.turn)
    pos.z=cluster.height(x*c+y*b,y*c-x*b)-.12+.12*Math.abs(step)
    dummy.position.copy(pos)
-   if(clearance(pos.x,pos.y)>.02)dummy.position.z=-80
-   dummy.rotation.set(0,0,s.angle)
+   if(s.fold){
+    dummy.position.z=s.fold.group.scale.z>.92?2.42:-80
+    dummy.rotation.set(0,0,s.fold.angle+.51+.12*Math.sin(t*.68+s.phase))
+   }else{
+    if(clearance(pos.x,pos.y)>.02)dummy.position.z=-80
+    dummy.rotation.set(0,0,s.angle)
+   }
    dummy.scale.setScalar(size)
    dummy.updateMatrix()
    gait.setXY(i,s.walk?0:T.MathUtils.smoothstep(Math.sin(t*1.6+s.phase),-.94,.14),step)
@@ -1766,7 +1856,7 @@ async function landscape(scene,renderer,sun){
    }
    if(r===4)for(let i=0;i<9;i++){
     const a=i*.698+id,radius=16+rand()*13,x=Math.cos(a)*radius,y=Math.sin(a)*radius
-    const size=4.4+rand()
+    const size=2.35+.57*rand()
     put('sheep',0xffffff,x,y,height(x,y)-.12,size,size,size,rand()*6.28)
    }
   })

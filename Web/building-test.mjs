@@ -68,6 +68,124 @@ try{
    await boardShot(previous,next)
    if(docks[0].children.length||$('labels').style.visibility==='hidden')throw Error('Shot cleanup failed')
   }
+  window.workFrames=r=>{
+   renderer.setAnimationLoop(null)
+   window.worksite(r)
+   zoom=22;tilt=1.16;yaw=-.55
+   update()
+   const out=document.createElement('canvas')
+   out.width=1350;out.height=840
+   const ctx=out.getContext('2d')
+   const times=[.2,2.15,3.36,4.24,5.8,7.44]
+   times.forEach((t,j)=>{
+    drawPieces.animate(t+8-r*.97,camera)
+    renderer.render(scene,camera)
+    const c=renderer.domElement
+    ctx.drawImage(c,0,c.height*.09,c.width,c.height*.81,j%3*450,Math.floor(j/3)*420,450,420)
+   })
+   return out.toDataURL()
+  }
+  const harborSnapshot=structuredClone(state)
+  let lastReel=-1
+  window.reel=(shot,t)=>{
+   renderer.setAnimationLoop(null)
+   const scenes=[
+    // resource or special view, focus x/y, zoom, elevation angle, yaw and arc
+    ['crossroads',43.3,-25,9.1,.82,-1.33,.66],
+    [0,0,-30,22,1.07,-.71,.54],
+    [1,0,-30,22,.97,-.86,.52],
+    [2,0,-30,22,1.04,-.59,.59],
+    [3,0,-30,21,.99,-.54,.62],
+    [4,0,-30,22,.91,-.15,-.54],
+    ['city',43.3,-25,12.4,.94,-1.52,.86],
+    ['port',-54,23,13,1.04,-1.85,.63]]
+   const [r,x,y,mag,angle,az,arc]=scenes[shot]
+   if(lastReel!==shot){
+    if(typeof r==='number')window.worksite(r,0,[1,2,0,3,1][r])
+    else if(r==='crossroads')window.district(0,false)
+    else state=structuredClone(harborSnapshot)
+    draw(false)
+    lastReel=shot
+    renderer.setPixelRatio(1)
+    renderer.setSize(1152,648,false)
+    camera.aspect=16/9
+   }
+   const time=8+t*(r===2?8:4)-(typeof r==='number'?r*.97:0)
+   const aim=new T.Vector3(x,y,r==='city'?10.1:r==='port'?6:typeof r==='number'?4.36:5.5)
+   const a=az+arc*t
+   camera.clearViewOffset()
+   camera.position.set(Math.sin(a)*Math.sin(angle),-Math.cos(a)*Math.sin(angle),Math.cos(angle))
+    .multiplyScalar(570/mag*(1.06-.12*t)).add(aim)
+   camera.lookAt(aim)
+   updateProjection()
+   world.detail(mag,aim)
+   world.time.value=time
+   world.animate(time)
+   drawPieces.animate(time,camera)
+   renderer.render(scene,camera)
+   return renderer.domElement.toDataURL('image/jpeg',.95)
+  }
+  window.roadTrip=()=>{
+   renderer.setAnimationLoop(null)
+   state={tiles:[[0,0,4,6],[86.60254,0,3,8],[43.30127,75,1,4],[43.30127,-75,2,9],[0,-150,0,5]],
+    sites:[[43.30127,25,0,1],[43.30127,-25,-1,0],[0,-50,0,2]],edges:[[0,1,0],[1,2,0]],ports:[],robber:-1}
+   focus.set(43.30127,25,0);zoom=14;tilt=.94;yaw=.54
+   update();draw(false)
+   const out=document.createElement('canvas')
+   out.width=1400;out.height=872
+   const ctx=out.getContext('2d')
+   ;[9,14,18,20,24,27].forEach((t,i)=>{
+    drawPieces.animate(t,camera)
+    renderer.render(scene,camera)
+    ctx.drawImage(renderer.domElement,i%3*466,Math.floor(i/3)*436,466,436)
+   })
+   return out.toDataURL()
+  }
+  window.fullVillage=()=>{
+   const tiles=[],sites=[],edges=[]
+   for(let row=-2;row<=2;row++){
+    for(let col=0;col<5-Math.abs(row);col++){
+     const x=(col-2+Math.abs(row)/2)*86.60254,y=row*75
+     const i=tiles.length
+     tiles.push([x,y,i===9?5:[3,4,1,2,0,3,4,0,1,5,3,0,2,1,4,0,4,3,1][i],i===9?0:2+i%11])
+     if(i%3===1)continue
+     const a=sites.length
+     sites.push([x,y+50,i%4,i%5===0?2:1],[x+43.30127,y+25,-1,0])
+     edges.push([a,a+1,i%4])
+    }
+   }
+   state={tiles,sites,edges,ports:[],robber:9}
+   focus.set(0,0,0);zoom=1;tilt=.54;yaw=0
+   update();draw(false)
+   return drawPieces.yards.length
+  }
+  window.checkYards=()=>{
+   const saved=state
+   const board={tiles:[[0,0,2,6],[86.60254,0,1,8],[43.30127,75,5,0]],
+    sites:[[43.30127,25,0,1],[0,50,-1,0]],edges:[],ports:[],robber:-1}
+   const layout=()=>drawPieces.plan(board,colors).map(y=>[y.r,y.x,y.y])
+   const cottage=layout()
+   board.sites[0][3]=2
+   const city=layout()
+   board.sites[0]=[43.30127,25,-1,0]
+   const empty=layout()
+   drawPieces.plan(saved,colors)
+   return {cottage,city,empty}
+  }
+  window.worksite=(r,view=0,owner=0)=>{
+   state={tiles:[[0,0,r,6]],sites:[[0,50,owner,1]],edges:[],ports:[],robber:-1}
+   if(view===1)state.sites.push([43.30127,-25,1,1],[-43.30127,-25,2,2])
+   focus.set(0,view===1?0:-30,0);zoom=view===1?4.9:19;tilt=view===1?.35:1;yaw=.31
+   update();draw(false)
+   return drawPieces.yards.length
+  }
+  window.district=(r,zoomed)=>{
+   state={tiles:[[0,0,r,6],[86.60254,0,(r+1)%5,8],[43.30127,75,(r+2)%5,4]],
+     sites:[[43.30127,25,0,1],[0,50,-1,0]],edges:[[0,1,0]],ports:[],robber:-1}
+   focus.set(43.30127,-25,0);zoom=zoomed?17:8;tilt=zoomed?.93:.48;yaw=-.71
+   update();draw(false)
+   return drawPieces.yards.length
+  }
   window.junction=branch=>{
    const saved=state
    state=structuredClone(state)
@@ -105,7 +223,59 @@ try{
  })
  await page.goto('http://localhost/')
  await page.waitForFunction(()=>window.shot!==undefined)
- if(audit){
+ const {cottage,city,empty}=await page.evaluate(()=>window.checkYards())
+ assert.deepEqual(cottage.map(y=>y[0]),[2,1],'Only adjacent productive tiles get yards')
+ assert.deepEqual(city,cottage,'Upgrading a home must not move its work sites')
+ assert.deepEqual(empty,[],'Unoccupied corners must not retain work sites')
+ if(process.env.REEL){
+  const {writeFile,mkdir}=await import('node:fs/promises')
+  await mkdir('Saved/reel',{recursive:true})
+  const count=Number(process.env.REEL)
+  let frame=0
+  for(let i=0;i<8;i++){
+   const frames=i===3&&count!==3?2*count:count
+   for(let j=0;j<frames;j++){
+    const data=await page.evaluate(([shot,t])=>window.reel(shot,t),[i,j/(frames-1)])
+    const file=count===3?'preview'+i+j:String(frame++).padStart(4,'0')
+    await writeFile('Saved/reel/'+file+'.jpg',Buffer.from(data.split(',')[1],'base64'))
+   }
+  }
+  assert.deepEqual(errors,[])
+ }else if(process.env.ROUTE){
+  const {writeFile}=await import('node:fs/promises')
+  const data=await page.evaluate(()=>window.roadTrip())
+  await writeFile('Saved/travel.png',Buffer.from(data.split(',')[1],'base64'))
+  assert.deepEqual(errors,[])
+ }else if(process.env.WORK_FRAMES){
+  const {writeFile}=await import('node:fs/promises')
+  for(let r=0;r<5;r++){
+   const frames=await page.evaluate(r=>window.workFrames(r),r)
+   await writeFile('Saved/work-frames'+r+'.png',Buffer.from(frames.split(',')[1],'base64'))
+  }
+  assert.deepEqual(errors,[])
+ }else if(process.env.FULL_VILLAGE){
+  console.log('Occupied resource corners:',await page.evaluate(()=>window.fullVillage()))
+  await page.waitForTimeout(640)
+  await page.locator('#board').screenshot({path:'Saved/full-village.png'})
+  await page.evaluate(()=>preview(0,-50,-.33))
+  await page.waitForTimeout(650)
+  await page.locator('#board canvas').first().screenshot({path:'Saved/center-village.png'})
+  assert.deepEqual(errors,[])
+ }else if(process.env.YARDS){
+  for(const r of [2,1,0,3,4,5]){
+   const n=await page.evaluate(r=>window.worksite(r===5?2:r,r===5?1:0),r)
+   assert.equal(n,r===5?3:1)
+   await page.waitForTimeout(330)
+   await page.locator('#board canvas').first().screenshot({path:'Saved/yard'+r+'.png'})
+  }
+  for(const r of [0,1,2,3,4]){
+   const n=await page.evaluate(r=>window.district(r,r!==4),r)
+   assert.equal(n,3)
+   await page.waitForTimeout(300)
+   await page.locator('#board canvas').first().screenshot({path:'Saved/district'+r+'.png'})
+  }
+  assert.deepEqual(errors,[])
+ }else if(audit){
   const {writeFile,mkdir}=await import('node:fs/promises')
   await mkdir(audit,{recursive:true})
   await page.locator('#resetView').click()

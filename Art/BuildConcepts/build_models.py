@@ -5,10 +5,13 @@ from pathlib import Path
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 root=Path(__file__).resolve().parents[2]
+if not bpy.app.background:
+    raise RuntimeError("Use blender -b -P to export without replacing the open project")
 bpy.ops.wm.read_factory_settings(use_empty=True)
 random.seed(23)
 rand=random.uniform
 oak=0x744127
+pinewood=0x9c7147
 dark=0x39251d
 stone=0xb29473
 cream=0xffe7c1
@@ -133,6 +136,38 @@ def house(x,w,h,main):
         door(x,-3.58)
         for s in [-1,1]:window(x+s*3.42,-3.58,3.15)
     else:window(x,-3.58,3.1)
+    # Reverse elevation: shuttered casements, trellis and split-log rack.
+    for center in ([x-2.82,x+2.82] if main else [x]):
+        box(center,3.55,3.28,1.66,.24,2.06,dark)
+        box(center,3.71,3.28,1.39,.12,1.84,glass)
+        box(center,3.82,3.28,.088,.1,1.84,pinewood)
+        for dz in [-.29,.31]:box(center,3.82,3.28+dz,1.4,.1,.085,pinewood)
+        box(center,3.63,2.17,1.99,.52,.21,stone)
+        for side in [-1,1]:
+            for k in [-1,0,1]:box(center+side*1.23+.224*k,3.61,3.28,.21,.21,2,paint)
+            for dz in [-.61,.61]:box(center+side*1.23,3.76,3.28+dz,.67,.09,.12,iron)
+    if main:
+        for side in [-1,1]:box(side*1.26,4.07,.92,.14,1.14,1.8,oak)
+        for row in range(4):
+            for k in range(6-row%2):
+                a=-.99+.397*k+.19*(row%2)
+                z=.22+.36*row
+                length=rand(4.47,4.72)
+                def cut(y,r):
+                    return [(a+r*cos(i*pi/4),y,z+r*sin(i*pi/4)) for i in range(8)]
+                loft(cut(3.61,.21),cut(length,.21),dark)
+                face(cut(length+.012,.17)[::-1],random.choice([0xc89058,0xe0b075,0xad7645]))
+        for k in range(9):
+            a=(k-4)*.338
+            beam((a,3.6,2.2),(a,4.97,1.82),.325,.13,oak)
+    for side in [-1,1]:
+        u=x+side*(w*.5+.063)
+        box(u,0,5.95,.19,7.18,.21,oak)
+        beam((u,0,8.7),(u,0,6),.21,.19,oak)
+        for k in [-1,1]:
+            beam((u,0,6.1),(u,k*1.88,7.32),.15,.14,pinewood)
+            box(u+side*.09,k*1.31,3.49,.14,.71,2.2,paint)
+            for dz in [-.7,.7]:box(u+side*.18,k*1.31,3.49+dz,.088,.69,.14,iron)
     section='03 Pantiles'
     for s in [-1,1]:
         beam((x,0,h+3),(x,s*4,h-.15),w+1,.38,dark)
@@ -220,145 +255,163 @@ def verge(x,y):
             face([(x1-.044,y1,-.06),(x1+.044,y1+.05,-.06),(x1+h*.48*cos(a),y1+h*.48*sin(a),h)],
                  random.choice([0x989349,0x657433,0x788941,0xb3a068]))
 
-for city in [False,True]:
-    section='00 Footings'
-    radius=10.4 if city else 8.3
-    post(0,0,-7,radius-.16,6.94,0x826d55,32)
-    for row in range(6):
-        for k in range(32):
-            a=pi*(k+.5*(row%2))/16
-            def block(z):
-                return [(r*cos(t),r*sin(t),z) for r,t in [(radius-.67,a),(radius,a),(radius,a+.19),(radius-.67,a+.19)]]
-            loft(block(-row*.94-.92),block(-row*.94),random.choice([stone,0xa08869,0xc1a689]))
-    post(0,0,-.22,radius-.58,.22,0xb79b77,32)
-    # Reserve phase 255 for the deep coastal retaining wall.
-    timing[section]=[1.0]*len(timing[section])
-    section='04 Store'
-    for i in range(3):
-        a=[3.85,4.78,5.47][i]
-        b=[-4.28,-5.05,-4.13][i]
-        post(a,b,0,.28,.55,0xae5d39,10,.45)
-        post(a,b,.55,.48,.12,0xd48652,10)
-        post(a,b,.67,.39,.03,dark,10)
-        for j in range(8):
-            beam((a,b,.67),(a+rand(-.47,.47),b+rand(-.47,.47),rand(.79,1.45)),.116,.07,random.choice([0x42551d,0x798f40]))
-    barrel(-5.23,-4.12)
-    for j in range(100):
-        a=rand(0,2*pi)
-        r=rand(.79,.98)
-        x,y=(9.65 if city else 7.7)*cos(a)*r,6.64*sin(a)*r
-        if y<0 and abs(x)<1.75:continue
-        verge(x,y)
-    for k in range(3):
-        for j in range(3):
-            box((j-1)*.94+rand(-.06,.06),(-6.2 if city else -5.58)-k*.49,.02,rand(.77,.89),.44,.095,random.choice([stone,0xa0876e,0xc7ae93]))
-    if city:
-        for s in [-1,1]:house(6*s,5.6,6,False)
-        section='01 Masonry'
-        post(0,0,0,4.2,12,cream,32)
-        for row in range(4):
-            for k in range(20):
-                a=pi*(k+.5*(row%2))/10
-                def course(z):
-                    return [(r*cos(t),r*sin(t),z) for r,t in [(4.14,a),(4.32,a),(4.32,a+.306),(4.14,a+.306)]]
-                loft(course(row*.46),course(row*.46+.426),random.choice([stone,0xbda27d,0xceb797]))
-        for z in [.1,6.3,11.3]:post(0,0,z,4.38,.52,stone,24)
-        section='02 Joinery'
-        door(0,-4.18)
-        window(0,-4.18,9)
-        section='03 Pantiles'
-        # Lapped radial tiles taper towards a small cap above the lantern.
-        post(0,0,11.95,4.94,4.85,dark,40,.22)
-        for row in range(8):
-            for k in range(40):
-                def fan(t):
-                    r=5.12-t*.6+.115*(row+1-t)
-                    return [((r+.084*sin(j*pi/4))*cos(a),(r+.084*sin(j*pi/4))*sin(a),12+t*.59+.073*sin(j*pi/4))
-                            for j in range(5) for a in [(k+j/4)*pi/20]]
-                foot=fan(row)
-                loft(foot,fan(row+1.12),paint,False)
-                loft(foot,[(u,v,w-.089) for u,v,w in foot],0x703828,False)
-        for k in range(24):
-            a=k*pi/12
-            if k%6==0 and k!=18:
-                for j in range(6):
-                    t=a+(j-2.5)*.043
-                    beam((4.23*cos(t),4.23*sin(t),8),(4.23*cos(t),4.23*sin(t),9.7),.2,.2,glass if j in range(1,5) else oak)
+if __name__=='__main__':
+    for city in [False,True]:
+        section='00 Footings'
+        radius=10.4 if city else 8.3
+        post(0,0,-7,radius-.16,6.94,0x826d55,32)
+        for row in range(6):
+            for k in range(32):
+                a=pi*(k+.5*(row%2))/16
+                def block(z):
+                    return [(r*cos(t),r*sin(t),z) for r,t in [(radius-.67,a),(radius,a),(radius,a+.19),(radius-.67,a+.19)]]
+                loft(block(-row*.94-.92),block(-row*.94),random.choice([stone,0xa08869,0xc1a689]))
+        post(0,0,-.22,radius-.58,.22,0xb79b77,32)
+        # Reserve phase 255 for the deep coastal retaining wall.
+        timing[section]=[1.0]*len(timing[section])
+        section='04 Store'
+        for i in range(3):
+            a=[3.85,4.78,5.47][i]
+            b=[-4.28,-5.05,-4.13][i]
+            post(a,b,0,.28,.55,0xae5d39,10,.45)
+            post(a,b,.55,.48,.12,0xd48652,10)
+            post(a,b,.67,.39,.03,dark,10)
+            for j in range(8):
+                beam((a,b,.67),(a+rand(-.47,.47),b+rand(-.47,.47),rand(.79,1.45)),.116,.07,random.choice([0x42551d,0x798f40]))
+        barrel(-5.23,-4.12)
+        for j in range(100):
+            a=rand(0,2*pi)
+            r=rand(.79,.98)
+            x,y=(9.65 if city else 7.7)*cos(a)*r,6.64*sin(a)*r
+            if y<0 and abs(x)<1.75:continue
+            verge(x,y)
+        for k in range(3):
+            for j in range(3):
+                box((j-1)*.94+rand(-.06,.06),(-6.2 if city else -5.58)-k*.49,.02,rand(.77,.89),.44,.095,random.choice([stone,0xa0876e,0xc7ae93]))
+        if city:
+            for s in [-1,1]:house(6*s,5.6,6,False)
+            section='01 Masonry'
+            post(0,0,0,4.2,12,cream,32)
+            for row in range(4):
+                for k in range(20):
+                    a=pi*(k+.5*(row%2))/10
+                    def course(z):
+                        return [(r*cos(t),r*sin(t),z) for r,t in [(4.14,a),(4.32,a),(4.32,a+.306),(4.14,a+.306)]]
+                    loft(course(row*.46),course(row*.46+.426),random.choice([stone,0xbda27d,0xceb797]))
+            for z in [.1,6.3,11.3]:post(0,0,z,4.38,.52,stone,24)
+            section='02 Joinery'
+            door(0,-4.18)
+            window(0,-4.18,9)
+            for k in range(7):
+                a=pi/2+(k-3)*.12
+                beam((4.22*cos(a),4.22*sin(a),8),(4.22*cos(a),4.22*sin(a),9.9),.46,.44,paint if k in [0,1,5,6] else glass)
+            for k in range(12):
+                a=pi/2+(k-5.5)*.083
+                box(4.25*cos(a),4.25*sin(a),7.75,.44,.44,.29,stone)
+            section='03 Pantiles'
+            # Lapped radial tiles taper towards a small cap above the lantern.
+            post(0,0,11.95,4.94,4.85,dark,40,.22)
+            for row in range(8):
+                for k in range(40):
+                    def fan(t):
+                        r=5.12-t*.6+.115*(row+1-t)
+                        return [((r+.084*sin(j*pi/4))*cos(a),(r+.084*sin(j*pi/4))*sin(a),12+t*.59+.073*sin(j*pi/4))
+                                for j in range(5) for a in [(k+j/4)*pi/20]]
+                    foot=fan(row)
+                    loft(foot,fan(row+1.12),paint,False)
+                    loft(foot,[(u,v,w-.089) for u,v,w in foot],0x703828,False)
+            for k in range(24):
+                a=k*pi/12
+                if k%6==0 and k!=18:
+                    for j in range(6):
+                        t=a+(j-2.5)*.043
+                        beam((4.23*cos(t),4.23*sin(t),8),(4.23*cos(t),4.23*sin(t),9.7),.2,.2,glass if j in range(1,5) else oak)
 
-            box(4.25*cos(a),4.25*sin(a),11.15,.47,.47,.74,cream)
-        post(0,0,16.6,.44,1,paint,8,.06)
-    else:house(0,11,6,True)
-    finish('borough' if city else 'cottage',(25*city,0,0))
-section='00 Roadbed'
-for j in range(25):box(2*j-24,0,-3.42,2,5.6,7,0x92694a)
-for s in [-1,1]:
-    for j in range(4):
-        for i in range(25):
-            box(i*2-24,s*2.77,-.33-j*.74,1.961,.27,.704,random.choice([stone,0x897460,0x927764]))
-section='03 Paving'
-def paver(poly,z):
-    cx=sum(x for x,y in poly)/len(poly)
-    cy=sum(y for x,y in poly)/len(poly)
-    def inset(k,h):return [(cx+k*(x-cx),cy+k*(y-cy),h) for x,y in poly]
-    loft(inset(.975,.07),inset(.975,z-.045),paint)
-    loft(inset(.975,z-.045),inset(.89,z),paint)
-for i in range(25):
-    for side in [-1,1]:
-        box(i*2-24,side*2.41,.16,1.965,.53,rand(.30,.39),stone)
-for u in range(-36,37):
-    for v in range(-36,37):
-        # In each diagonal band cover offsets 0,1 horizontally and 2,3 vertically.
-        band=(u-v)%4
-        if band not in (0,3):continue
-        w,h=(2,1) if band==0 else (1,2)
-        poly=[((a-b)*.39,(a+b)*.39) for a,b in [(u,v),(u+w,v),(u+w,v+h),(u,v+h)]]
-        for axis,limit in [(0,25),(1,2.145)]:
-            for side in [-1,1]:
-                new=[]
-                for j,q in enumerate(poly):
-                    p=poly[j-1]
-                    if (side*p[axis]<limit)!=(side*q[axis]<limit):
-                        t=(side*limit-p[axis])/(q[axis]-p[axis])
-                        new.append(tuple(a+(b-a)*t for a,b in zip(p,q)))
-                    if side*q[axis]<limit:new.append(q)
-                poly=new
-        if len(poly)>=3:paver(poly,rand(.247,.29))
-section='04 Shoulder'
-for i in range(128):
-    verge(rand(-24.8,24.8),random.choice([-1,1])*rand(2.78,3.74))
-finish('causeway',(0,-18,0))
-section='04 Wharf'
-for x in [-3,3]:post(x,-6.4,0,.16,4.55,oak)
-for i in range(12):
-    x=(i-5.5)*.55
-    c=paint if i%2 else cream
-    beam((x,-3.54,5.3),(x,-6.8,4.3),.55,.16,c)
-    box(x,-6.8,4,.55,.15,.62,c)
-barrel(3.9,-5)
-for z in [.75,2.25]:box(-2,-5,z,1.6,1.6,1.5,oak)
-post(6,0,0,.32,9,oak)
-beam((6,0,8.5),(6,-5,8.5),.48,.48,oak)
-beam((6,0,5),(6,-3.5,8.5),.34,.34,oak)
-post(6,-4.5,4,.08,4.5,dark)
-box(6,-4.5,3.1,1.8,1.8,1.8,oak)
-finish('wharf',(0,18,0))
-section='00 Hull'
-def hull(r,z):
-    return [(12*cos(i*pi/16),r*sin(i*pi/16),z+1.6*cos(i*pi/16)**4) for i in range(32)]
-for j in range(7):loft(hull(2+j*.34,j-.0-3),hull(2.39+j*.34,j-2.03),oak if j%2 else dark)
-loft(hull(4.4,4),hull(4.45,4.38),paint)
-loft(hull(4,4.4),hull(4,4.47),stone)
-post(0,0,4,.29,17,oak)
-for s in [-1,1]:
-    beam((0,0,19),(11*s,0,5.7),.1,.1,dark)
-    box(-6,s*1.4,5.8,2.6,2.3,2.5,oak)
-beam((0,-7,18),(0,7,18),.3,.3,oak)
-section='03 Canvas'
-for i in range(12):
-    for j in range(12):
-        def sail(a,b):return (.4+2.6*sin(a*pi/12)*sin(b*pi/12),a-6,7+b*.91)
-        face([sail(i,j),sail(i+1,j),sail(i+1,j+1),sail(i,j+1)],paint if j in [2,3,9] else cream)
-face([(0,0,21),(-5,0,20),(0,0,19)],paint)
-finish('coaster',(30,20,0))
-bpy.context.preferences.filepaths.save_version=0
-bpy.ops.wm.save_as_mainfile(filepath=str(Path(__file__).with_name('Harbor.blend')))
+                box(4.25*cos(a),4.25*sin(a),11.15,.47,.47,.74,cream)
+            post(0,0,16.6,.44,1,paint,8,.06)
+            section='04 Guild pennant'
+            post(0,0,17.1,.087,3.98,oak,9)
+            post(0,0,20.96,.19,.36,0xc9913b,9,.06)
+            for k in range(14):
+                def banner(j,z):
+                    u=j/14
+                    return (.08+4*u,.18*sin(u*7),20.71-.27*sin(u*pi)-z*(1.6-.84*u))
+                for v,w,c in [(0,.11,cream),(.11,.88,paint),(.88,1,cream)]:
+                    face([banner(k,v),banner(k+1,v),banner(k+1,w),banner(k,w)],c)
+        else:house(0,11,6,True)
+        assert ('04 Guild pennant' in parts)==city
+        assert max(p[2] for v,_,_ in parts.values() for p in v)<(22 if city else 12)
+        finish('borough' if city else 'cottage',(25*city,0,0))
+    section='00 Roadbed'
+    for j in range(25):box(2*j-24,0,-3.42,2,5.6,7,0x92694a)
+    for s in [-1,1]:
+        for j in range(4):
+            for i in range(25):
+                box(i*2-24,s*2.77,-.33-j*.74,1.961,.27,.704,random.choice([stone,0x897460,0x927764]))
+    section='03 Paving'
+    def paver(poly,z):
+        cx=sum(x for x,y in poly)/len(poly)
+        cy=sum(y for x,y in poly)/len(poly)
+        def inset(k,h):return [(cx+k*(x-cx),cy+k*(y-cy),h) for x,y in poly]
+        loft(inset(.975,.07),inset(.975,z-.045),paint)
+        loft(inset(.975,z-.045),inset(.89,z),paint)
+    for i in range(25):
+        for side in [-1,1]:
+            box(i*2-24,side*2.41,.16,1.965,.53,rand(.30,.39),stone)
+    for u in range(-36,37):
+        for v in range(-36,37):
+            # In each diagonal band cover offsets 0,1 horizontally and 2,3 vertically.
+            band=(u-v)%4
+            if band not in (0,3):continue
+            w,h=(2,1) if band==0 else (1,2)
+            poly=[((a-b)*.39,(a+b)*.39) for a,b in [(u,v),(u+w,v),(u+w,v+h),(u,v+h)]]
+            for axis,limit in [(0,25),(1,2.145)]:
+                for side in [-1,1]:
+                    new=[]
+                    for j,q in enumerate(poly):
+                        p=poly[j-1]
+                        if (side*p[axis]<limit)!=(side*q[axis]<limit):
+                            t=(side*limit-p[axis])/(q[axis]-p[axis])
+                            new.append(tuple(a+(b-a)*t for a,b in zip(p,q)))
+                        if side*q[axis]<limit:new.append(q)
+                    poly=new
+            if len(poly)>=3:paver(poly,rand(.247,.29))
+    section='04 Shoulder'
+    for i in range(128):
+        verge(rand(-24.8,24.8),random.choice([-1,1])*rand(2.78,3.74))
+    finish('causeway',(0,-18,0))
+    section='04 Wharf'
+    for x in [-3,3]:post(x,-6.4,0,.16,4.55,oak)
+    for i in range(12):
+        x=(i-5.5)*.55
+        c=paint if i%2 else cream
+        beam((x,-3.54,5.3),(x,-6.8,4.3),.55,.16,c)
+        box(x,-6.8,4,.55,.15,.62,c)
+    barrel(3.9,-5)
+    for z in [.75,2.25]:box(-2,-5,z,1.6,1.6,1.5,oak)
+    post(6,0,0,.32,9,oak)
+    beam((6,0,8.5),(6,-5,8.5),.48,.48,oak)
+    beam((6,0,5),(6,-3.5,8.5),.34,.34,oak)
+    post(6,-4.5,4,.08,4.5,dark)
+    box(6,-4.5,3.1,1.8,1.8,1.8,oak)
+    finish('wharf',(0,18,0))
+    section='00 Hull'
+    def hull(r,z):
+        return [(12*cos(i*pi/16),r*sin(i*pi/16),z+1.6*cos(i*pi/16)**4) for i in range(32)]
+    for j in range(7):loft(hull(2+j*.34,j-.0-3),hull(2.39+j*.34,j-2.03),oak if j%2 else dark)
+    loft(hull(4.4,4),hull(4.45,4.38),paint)
+    loft(hull(4,4.4),hull(4,4.47),stone)
+    post(0,0,4,.29,17,oak)
+    for s in [-1,1]:
+        beam((0,0,19),(11*s,0,5.7),.1,.1,dark)
+        box(-6,s*1.4,5.8,2.6,2.3,2.5,oak)
+    beam((0,-7,18),(0,7,18),.3,.3,oak)
+    section='03 Canvas'
+    for i in range(12):
+        for j in range(12):
+            def sail(a,b):return (.4+2.6*sin(a*pi/12)*sin(b*pi/12),a-6,7+b*.91)
+            face([sail(i,j),sail(i+1,j),sail(i+1,j+1),sail(i,j+1)],paint if j in [2,3,9] else cream)
+    face([(0,0,21),(-5,0,20),(0,0,19)],paint)
+    finish('coaster',(30,20,0))
+    bpy.context.preferences.filepaths.save_version=0
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path(__file__).with_name('Harbor.blend')))
