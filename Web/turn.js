@@ -357,6 +357,7 @@ export function offers(s){
 const mute=document.getElementById('sound')
 let muted=localStorage.getItem('tideMuted')==='1',context
 const clips=new Map()
+const activeSounds=new Set()
 function syncMute(){
  mute.textContent=muted?'Sound off':'Sound on'
  mute.setAttribute('aria-pressed',String(!muted))
@@ -366,20 +367,27 @@ function unlock(){
  if(!window.AudioContext)return
  if(!context){
   context=new AudioContext()
-  for(const name of ['build','click','deal','dice','harvest','turn','warning','win']){
-   clips.set(name,fetch('./audio/'+name+'.wav').then(r=>r.arrayBuffer()).then(b=>context.decodeAudioData(b)).catch(console.error))
+  for(const name of ['build','click','deal','dice','harvest','turn','warning','win','timber','paving','masonry','departure']){
+   clips.set(name,fetch('./audio/'+name+'.wav').then(r=>r.ok?r.arrayBuffer():null).then(b=>b&&context.decodeAudioData(b)).catch(console.error))
   }
  }
  if(context.state==='suspended')context.resume().catch(console.error)
 }
-export async function cue(name){
+export async function cue(name,delay=0,signal){
  if(muted||!context)return
  const buffer=await clips.get(name)
- if(!buffer||muted)return
+ if(!buffer||muted||signal?.aborted)return
  const src=context.createBufferSource()
  src.buffer=buffer
  src.connect(context.destination)
- src.start()
+ activeSounds.add(src)
+ const cancel=()=>src.stop()
+ signal?.addEventListener('abort',cancel)
+ src.onended=()=>{
+  activeSounds.delete(src)
+  signal?.removeEventListener('abort',cancel)
+ }
+ src.start(context.currentTime+delay)
 }
 document.addEventListener('click',e=>{
  if(e.target.closest('button,.hit')){
@@ -389,18 +397,19 @@ document.addEventListener('click',e=>{
 },true)
 mute.onclick=()=>{
  muted=!muted
+ if(muted)for(const src of activeSounds)src.stop()
  localStorage.setItem('tideMuted',muted?'1':'0')
  syncMute()
  cue('click')
 }
 
-export async function feedback(before,after,point,bases,quick){
+export async function feedback(before,after,point,bases,quick,cinematic=false){
  const rolling=!before.roll&&after.roll
  const built=after.sites.find((s,i)=>s[3]!==before.sites[i][3])
  const road=after.edges.find((e,i)=>e[2]!==before.edges[i][2])
  const target=built||road&&[0,1].map(i=>(after.sites[road[0]][i]+after.sites[road[1]][i])/2)
  if(after.winner>=0)cue('win')
- else if(target)cue('build')
+ else if(target){if(!cinematic)cue('build')}
  else if(after.robber!==before.robber||before.owed||rolling&&after.roll===7)cue('warning')
  else if(before.current!==after.current)cue('turn')
  else if(!rolling)cue('deal')

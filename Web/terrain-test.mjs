@@ -39,11 +39,11 @@ try{
    }
    return largest
   }`
- const files={'/':'index.html','/three.module.js':'node_modules/three/build/three.module.js',
+ const files={'/luck.js':'luck.js','/':'index.html','/three.module.js':'node_modules/three/build/three.module.js',
   '/three.core.js':'node_modules/three/build/three.core.js','/cannon-es.js':'node_modules/cannon-es/dist/cannon-es.js',
   '/atlas.png':'../Content/Atlas.png','/hand.png':'../Content/Hand.png','/dice.js':'dice.js','/turn.js':'turn.js','/tabletop.js':'tabletop.js'}
  for(const name of ['hut','road','tower','tray','robber'])files['/pieces/'+name+'.mesh']='../Content/Models/'+name+'.mesh'
- for(const name of ['build','click','deal','dice','harvest','turn','warning','win'])
+ for(const name of ['build','click','deal','dice','harvest','turn','warning','win','timber','paving','masonry','departure'])
   files['/audio/'+name+'.wav']='../Content/Audio/'+name+'.wav'
  await page.route('**/*',route=>{
   const path=new URL(route.request().url()).pathname

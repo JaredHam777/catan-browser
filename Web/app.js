@@ -1,6 +1,6 @@
 import {autoPass,record,sitesFor,detail,dashboard} from './luck.js'
 let log={starts:{},rolls:[]}
-import {tabletop,balance} from './tabletop.js'
+import {tabletop,balance,assembly} from './tabletop.js'
 import {playedCards,restoreCards,homes,positionHomes,hand,menu,menuAction,offers,resetTurn,building,cue,feedback} from './turn.js'
 import * as T from './three.module.js'
 const $ = id=>document.getElementById(id)
@@ -48,6 +48,7 @@ viewButtons.forEach((button,index)=>{
   viewButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
   world.setFlat(flat)
   update()
+  if(state)draw(!lobby&&!paused&&!busy&&!seats[state.actor]&&state.winner<0)
  }
 })
 function project(e){
@@ -91,11 +92,15 @@ function update(){
   camera.lookAt(aim)
  }
  camera.setViewOffset(width,height,0,reserve/2,width,height)
- camera.near=Math.max(.45,(camera.position.z-55)*.1)
- camera.updateProjectionMatrix()
+ updateProjection()
  camera.updateMatrixWorld()
  for(const e of $('labels').children)project(e)
  positionHomes(screenPoint,drawPieces.bases)
+}
+// Keep the near plane in sync during both manual zoom and cinematic travel.
+function updateProjection(){
+ camera.near=Math.max(.45,(camera.position.z-55)*.1)
+ camera.updateProjectionMatrix()
 }
 function groundPoint(e){
  const b=board.getBoundingClientRect()
@@ -287,12 +292,14 @@ function label([x,y],css,text,z=6){
  $('labels').append(e)
  return e
 }
-function draw(active){
+function draw(active,stateSnapshot=state){
+ const state=stateSnapshot
  group.clear()
  $('labels').replaceChildren()
  const {sites,edges,tiles,ports}=state
  const mid=([a,b])=>[0,1].map(i=>(sites[a][i]+sites[b][i])/2)
  world.build(tiles)
+ if(!flat)world.grade(sites,edges)
  tiles.forEach(([x,y,r,n],i)=>{
   mesh(hex,0x675e54,x,y,0)
 
@@ -318,7 +325,7 @@ function draw(active){
   tag.shore=new T.Vector3(x,-y,4)
   project(tag)
  }
- drawPieces(group,state,seats,colors,!lobby&&state.winner<0)
+ drawPieces(group,state,seats,colors,!lobby&&state.winner<0,!flat)
  renderer.shadowMap.needsUpdate=true
  const placing=active&&(building>=0||state.setup||state.freeRoads||state.moves.some(([k])=>k===9))
  if(!lobby&&!placing)for(const site of sitesFor(state,log)){
@@ -411,6 +418,112 @@ rollTray.onclick=()=>{
  const index=rollIndex()
  if(index>=0)request({index})
 }
+// A trade must actually spend the discounted rate. AI commands can be opaque,
+// so match the bank delta to a legal exchange, including the received good.
+function usedPort(before,after){
+ const delta=after.bank.map((n,i)=>n-before.bank[i])
+ const give=delta.findIndex(n=>n===2||n===3),get=delta.indexOf(-1)
+ if(give<0||get<0||delta.filter(Boolean).length!==2||before.rates[give]!==delta[give]||
+    !before.moves.some(([kind,a,b])=>kind===3&&a===give&&b===get))return -1
+ return before.ports.findIndex(([a,b,type])=>type===(delta[give]===2?give:-1)&&
+  [a,b].some(i=>before.sites[i][2]===before.actor))
+}
+async function boardShot(before,after){
+ const site=after.sites.findIndex((v,i)=>v[3]!==before.sites[i][3])
+ const edge=after.edges.findIndex((v,i)=>v[2]!==before.edges[i][2])
+ const port=site<0&&edge<0?usedPort(before,after):-1
+ if(site<0&&edge<0&&port<0)return
+ highlight=null
+ const labels=$('labels')
+ const visibility=labels.style.visibility
+ const duration=port>=0?3300:edge>=0?2100:after.sites[site][3]===2?3900:3300
+ const ship=port>=0?drawPieces.ship(colors[before.actor]):null
+ const start=camera.position.clone()
+ const startAim=camera.getWorldDirection(new T.Vector3()).multiplyScalar(start.distanceTo(focus)).add(start)
+ const wake=ship?new T.Points(new T.BufferGeometry(),new T.PointsMaterial({
+  size:.48,color:0xe3ffff,transparent:true,opacity:.77,depthWrite:false
+ })):null
+ const soundtrack=new AbortController()
+ let build
+ try{
+  labels.style.visibility='hidden'
+  draw(false,after)
+  const target=ship?docks[port]:drawPieces.structures.get(site>=0?'site'+site:'edge'+edge)
+  if(!target)return
+  if(ship){
+   target.add(ship,wake)
+   wake.geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(3*240),3))
+   wake.frustumCulled=false
+  }
+  else build=assembly(target,edge>=0)
+  const center=target.position.clone()
+  center.z+=site>=0?5:ship?6:0
+  world.detail(6,center)
+  const sound=ship?'departure':edge>=0?'paving':after.sites[site][3]===2?'masonry':'timber'
+  cue(sound,ship?0:duration*.00019,soundtrack.signal)
+  const now=performance.now()
+  const smooth=T.MathUtils.smoothstep
+  while(!flat&&!paused&&!document.hidden){
+   const t=Math.min(1,(performance.now()-now)/duration)
+   const k=smooth(t,0,.26)*(1-smooth(t,.78,1))
+   const progress=smooth(t,.15,.83)
+   const aim=center.clone()
+   const angle=target.rotation.z
+   const offset=new T.Vector3()
+   if(ship){
+    ship.position.set(36*progress,39+15*progress*progress,-2+.55*Math.sin(t*9))
+    ship.rotation.set(.045*Math.sin(t*10),.045*Math.cos(t*8),.72*progress)
+    const foam=wake.geometry.attributes.position
+    for(let i=0;i<foam.count;i++){
+     const u=(i*.618034+t*.54)%1
+     const distance=progress*u
+     const x=36*(progress-distance)-8+Math.sin(i*7.77)
+     const y=39+15*(progress-distance)**2+(i%2?1:-1)*(2+distance*6+Math.sin(i*43))
+     foam.setXYZ(i,x,y,-1.45+.45*Math.sin(i+t*17))
+    }
+    foam.needsUpdate=true
+    wake.material.opacity=.8*smooth(progress,0,.23)
+    aim.add(new T.Vector3(ship.position.x*.94,ship.position.y-2,0).applyAxisAngle(camera.up,angle))
+    offset.set(29-18*t,50,24)
+   }else{
+    build.step(progress)
+    if(edge>=0){
+     aim.add(new T.Vector3(28*(progress-.5),0,0).applyAxisAngle(camera.up,angle))
+     offset.set(21,-32,41)
+    }else offset.set(18-28*t,-36,35)
+   }
+   offset.multiplyScalar(Math.max(1,.95/camera.aspect)).applyAxisAngle(camera.up,angle)
+   if(!ship){
+    // Lift the shot over trees between the lens and the work site.
+    const horizon=world.canopy(aim,offset)
+    offset.z=Math.max(offset.z,Math.min(68,horizon))
+   }
+   const end=offset.add(aim)
+   end.z=Math.max(end.z,world.elevation(end.x,end.y)+7)
+   camera.position.lerpVectors(start,end,k)
+   // Keep the subject framed even on the opposite side of the island.
+   camera.position.z+=Math.sin(k*Math.PI)*Math.min(65,start.distanceTo(end)*.26)
+   camera.lookAt(aim.lerp(startAim,1-k))
+   updateProjection()
+   camera.updateMatrixWorld()
+   renderer.shadowMap.needsUpdate=true
+   if(t>=1)break
+   await new Promise(requestAnimationFrame)
+  }
+ }finally{
+  soundtrack.abort()
+  build?.finish()
+  ship?.removeFromParent()
+  if(wake){
+   wake.removeFromParent()
+   wake.geometry.dispose()
+   wake.material.dispose()
+  }
+  labels.style.visibility=visibility
+  renderer.shadowMap.needsUpdate=true
+  update()
+ }
+}
 async function request(payload){
  if(busy)return
  busy=true
@@ -437,8 +550,14 @@ async function request(payload){
    $('diceResult').textContent='Ready to roll'
   }
   if(!payload.seats){
-   followMove(state,data)
-   try{await feedback(state,data,screenPoint,drawPieces.bases,fast&&seats[state.actor])}
+   if(flat)followMove(state,data)
+   try{
+    const quick=fast&&seats[state.actor]
+    const cinematic=!flat&&!paused&&!quick&&!matchMedia('(prefers-reduced-motion: reduce)').matches
+    await feedback(state,data,screenPoint,drawPieces.bases,quick,cinematic)
+    if(cinematic)
+     await boardShot(state,data)
+   }
    catch(error){console.error(error)}
   }
   resetTurn()
@@ -866,7 +985,72 @@ async function landscape(scene,renderer,sun){
  sea.material.onBeforeCompile=shader=>muteLandscape(shader,.68,.97)
  scene.add(sea)
  const land=new T.Group()
- const terrain=[],clusters=[]
+ // Shared land-use mask deforms ground, thins wheat and clears scenery at foundations.
+ const mask=document.createElement('canvas')
+ mask.width=mask.height=1024
+ const ctx=mask.getContext('2d',{willReadFrequently:true})
+ const cut=new T.CanvasTexture(mask)
+ cut.flipY=false
+ let grading='',surface,originalHeight,originalColor,pixels
+ function clearance(x,y){
+  return pixels?pixels[4*(Math.floor(512+y*2)*1024+Math.floor(512+x*2))]/255:0
+ }
+ function grade(sites,edges){
+  const signature=JSON.stringify([sites,edges])
+  if(signature===grading)return
+  grading=signature
+  // Opaque black gives the CPU and the vertex shader the same blurred coverage.
+  ctx.fillStyle='black'
+  ctx.fillRect(0,0,1024,1024)
+  ctx.lineCap='round'
+  ctx.strokeStyle=ctx.fillStyle='white'
+  ctx.filter='blur(3px)'
+  for(const [a,b,p] of edges)if(p>=0){
+   ctx.beginPath()
+   ctx.lineWidth=15
+   ctx.moveTo(512+2*sites[a][0],512-2*sites[a][1])
+   ctx.lineTo(512+2*sites[b][0],512-2*sites[b][1])
+   ctx.stroke()
+  }
+  for(const [x,y,p,l] of sites)if(p>=0){
+   ctx.beginPath()
+   ctx.arc(512+2*x,512-2*y,l===2?25:21,0,2*Math.PI)
+   ctx.fill()
+  }
+  ctx.filter='none'
+  cut.needsUpdate=true
+  pixels=ctx.getImageData(0,0,1024,1024).data
+  const {position,color}=surface.attributes
+  for(let i=0;i<position.count;i++){
+   const k=clearance(position.getX(i),position.getY(i))
+   position.setZ(i,T.MathUtils.lerp(originalHeight[i*3+2],2.5,T.MathUtils.smoothstep(k,0,.68)))
+   for(let j=0;j<3;j++)color.array[3*i+j]=T.MathUtils.lerp(originalColor[3*i+j],[.68,.42,.22][j],k*.68)
+  }
+  position.needsUpdate=color.needsUpdate=true
+  surface.computeVertexNormals()
+  for(const obj of land.children)if(obj.isInstancedMesh&&!obj.userData.field&&!obj.geometry.hasAttribute('gait')){
+   const m=obj.instanceMatrix
+   const base=obj.userData.rest??=m.array.slice()
+   m.array.set(base)
+   for(let i=0;i<m.count;i++){
+    const j=i*16
+    if(clearance(base[j+12],base[j+13])>(obj.userData.tuft ? .49 : .075))m.array[j+14]=-80
+   }
+   m.needsUpdate=true
+  }
+ }
+ function canopy(aim,offset){
+  const length=offset.x**2+offset.y**2
+  let height=0
+  for(const tree of trees){
+   const x=tree.x-aim.x,y=tree.y-aim.y
+   const t=(x*offset.x+y*offset.y)/length
+   if(t>.14&&t<1.1&&(x-t*offset.x)**2+(y-t*offset.y)**2<55)
+    height=Math.max(height,(tree.top-aim.z+2)/t)
+  }
+  return height
+ }
+ const terrain=[],clusters=[],trees=[]
  function elevation(x,y){
   let z=0
   for(const tile of terrain){
@@ -990,6 +1174,29 @@ async function landscape(scene,renderer,sun){
    diffuseColor.rgb*=mix(strata,vec3(1.43,1.94,1.58),sandstone*.82);
   `)
  }
+ // Shared world-space dust and gravel span all terrain UV seams.
+ for(const mat of ground){
+  const prepare=mat.onBeforeCompile
+  mat.onBeforeCompile=shader=>{
+   prepare(shader)
+   shader.uniforms.bedMask={value:cut}
+   shader.uniforms.gravel={value:ground[5].map}
+   shader.vertexShader='varying vec2 siteXY;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    siteXY=position.xy;
+   `)
+   shader.fragmentShader='varying vec2 siteXY; uniform sampler2D bedMask,gravel;\n'+
+    shader.fragmentShader.replace('#include <alphamap_fragment>',`
+     #include <alphamap_fragment>
+     vec3 dirt=texture2D(gravel,siteXY/8.).rgb;
+     float speck=texture2D(gravel,siteXY/2.75).r;
+     float cover=texture2D(bedMask,.5+siteXY/512.).r;
+     float grit=smoothstep(.015,.91,cover*(.9+speck)+(.39-dirt.r)*min(cover*4.,1.));
+     vec3 shoulder=dirt*vec3(.81,.63,.46)*(.72+.63*speck);
+     diffuseColor.rgb=mix(diffuseColor.rgb,shoulder,grit);
+    `)
+  }
+ }
  // Evaluate the same rolling ground under each stalk, not just at patch centers.
  function fieldHeight(x,y,margin){
   return 2.5+T.MathUtils.clamp((margin-2)/10,0,1)*(1.6+1.2*Math.sin(x*.13)*Math.sin(y*.12))
@@ -1010,7 +1217,8 @@ async function landscape(scene,renderer,sun){
  `
  function fieldShader(s){
   s.uniforms.clockTime=time
-  s.vertexShader=wind+s.vertexShader
+  s.uniforms.landUse={value:cut}
+  s.vertexShader="uniform sampler2D landUse;\n"+wind+s.vertexShader
   s.vertexShader='varying vec2 fieldXY;\n'+s.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
    vec2 p=(instanceMatrix*vec4(position,1.)).xy;
@@ -1022,7 +1230,9 @@ async function landscape(scene,renderer,sun){
    float rise=clamp((margin-2.)/10.,0.,1.)*(1.6+1.2*sin(fieldXY.x*.13)*sin(fieldXY.y*.12));
    float stature=(.96+.14*wave)*mix(.65,1.,smoothstep(.2,3.4,margin));
    float yard=length(mat2(modelMatrix)*fieldXY-vec2(${millSite.x.toFixed(2)},${millSite.y.toFixed(2)}));
-   stature*=smoothstep(8.,11.,yard);
+   float occupied=texture2D(landUse,.5+(modelMatrix*vec4(fieldXY,0.,1.)).xy/512.).r;
+   stature*=smoothstep(8.,11.,yard)*(1.-smoothstep(.01,.45,occupied));
+   rise*=1.-smoothstep(0.,.8,occupied);
    vec2 flow=breeze((modelMatrix*vec4(p,0.,1.)).xy);
    drift+=position.z*(vec2(.16*wave,.13*cos(.48*p.x))+1.45*transpose(mat2(modelMatrix))*flow);
    transformed.xy+=transpose(mat2(instanceMatrix))*drift/dot(instanceMatrix[0].xy,instanceMatrix[0].xy);
@@ -1388,6 +1598,7 @@ async function landscape(scene,renderer,sun){
    const x=pos.x-cluster.x,y=pos.y-cluster.y,c=Math.cos(cluster.turn),b=Math.sin(cluster.turn)
    pos.z=cluster.height(x*c+y*b,y*c-x*b)-.12+.12*Math.abs(step)
    dummy.position.copy(pos)
+   if(clearance(pos.x,pos.y)>.02)dummy.position.z=-80
    dummy.rotation.set(0,0,s.angle)
    dummy.scale.setScalar(size)
    dummy.updateMatrix()
@@ -1407,6 +1618,8 @@ async function landscape(scene,renderer,sun){
   const next=JSON.stringify(tiles.map(a=>a.slice(0,3)))
   if(key===next)return
   key=next
+  grading=""
+  pixels=null
   for(const o of land.children)if(o.isInstancedMesh){if(o.userData.privateGeo)o.geometry.dispose();o.customDepthMaterial?.dispose();o.dispose()}else o.geometry.dispose()
   millGroup.clear()
   mills.length=0
@@ -1414,7 +1627,7 @@ async function landscape(scene,renderer,sun){
   flock.length=birds.length=0
   const sand=[],tints=[],flakes=[]
   print.clear()
-  terrain.length=clusters.length=0
+  trees.length=terrain.length=clusters.length=0
   let seed=42
   const rand=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296
   const ranges=[],pos=[],uv=[],rgb=[],indices=[]
@@ -1559,6 +1772,9 @@ async function landscape(scene,renderer,sun){
   })
   const geo=new T.BufferGeometry()
   for(const [name,data,size] of [['position',pos,3],['uv',uv,2],['color',rgb,3]])geo.setAttribute(name,new T.Float32BufferAttribute(data,size))
+  surface=geo
+  originalHeight=geo.attributes.position.array.slice()
+  originalColor=geo.attributes.color.array.slice()
   geo.setIndex(indices)
   geo.computeVertexNormals()
   for(const range of ranges)geo.addGroup(...range)
@@ -1568,6 +1784,7 @@ async function landscape(scene,renderer,sun){
    const obj=new T.InstancedMesh(geo,mat,list.length)
    if(mat.alphaTest)obj.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:mat.map,alphaTest:mat.alphaTest,side:T.DoubleSide})
    if(field){
+    obj.userData.field=true
     obj.position.set(field.x,field.y,0)
     obj.rotation.z=field.turn
     obj.customDepthMaterial.onBeforeCompile=fieldShader
@@ -1580,10 +1797,18 @@ async function landscape(scene,renderer,sun){
   }
   for(const cluster of clusters){
    for(const [type,list] of Object.entries(cluster.batches)){
+    if(type==='spruce')for(const [m] of list){
+     const a=m.elements
+     trees.push({x:a[12],y:a[13],top:a[14]+a[10]})
+    }
     const field=type==='grain'?cluster:null
     const gait=type==='sheep'?new T.InstancedBufferAttribute(new Float32Array(list.length*2),2):null
     function make(model){
-     if(!gait)return instances(model,list,field)
+     if(!gait){
+      const mesh=instances(model,list,field)
+      mesh.userData.tuft=type==='grass'
+      return mesh
+     }
      const geo=model.geo.clone()
      geo.setAttribute('gait',gait)
      const obj=instances({geo,mat:model.mat},list,field)
@@ -1621,5 +1846,5 @@ async function landscape(scene,renderer,sun){
   $('panel').textContent=error.message+'. Reload to retry.'
   throw error
  }
- return {build,animate,time,elevation,detail,setFlat}
+ return {build,animate,time,elevation,detail,setFlat,grade,canopy}
 }
